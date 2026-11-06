@@ -240,6 +240,21 @@ struct AnswerPipelineBehaviorTests {
         func startedCount() -> Int {
             lock.withLock { events.filter { if case .answerStarted = $0 { true } else { false } }.count }
         }
+        func startedQuestion(for utteranceID: UUID) -> String? {
+            lock.withLock {
+                for case .answerStarted(let card) in events where card.id == utteranceID {
+                    return card.question
+                }
+                return nil
+            }
+        }
+        func hasClassificationFailure() -> Bool {
+            lock.withLock {
+                events.contains {
+                    if case .failure(let message) = $0 { message.contains("Frageerkennung") } else { false }
+                }
+            }
+        }
         func hasFailedAnswer() -> Bool {
             lock.withLock {
                 events.contains {
@@ -301,6 +316,43 @@ struct AnswerPipelineBehaviorTests {
         await pipeline.reset()
     }
 
+    @Test("Das Modell kann eine Frage in Aussageform bestätigen")
+    func modelConfirmsDeclarativeQuestion() async {
+        PipelineBehaviorTransport.configure(.reply(
+            #"{"message":{"content":"{\"status\":\"frage\",\"eigenstaendig\":\"Hast du getestet?\"}"},"done":true}"#
+        ))
+        defer { PipelineBehaviorTransport.reset() }
+        var configuration = settings(autoAnswer: true)
+        configuration.fastModel = "classifier-test"
+        let pipeline = AssistantPipeline(client: client(), settings: configuration)
+        let box = EventBox()
+        await pipeline.setEmitter { event, _ in box.add(event) }
+        let candidate = utterance("Du hast getestet.")
+
+        await pipeline.ingest(candidate)
+
+        #expect(await eventually { box.startedQuestion(for: candidate.id) != nil })
+        #expect(box.startedQuestion(for: candidate.id) == "Hast du getestet?")
+        await pipeline.reset()
+    }
+
+    @Test("Eine unsichere Frage braucht eine Modellbestätigung")
+    func declarativeQuestionDoesNotFallBackAfterModelFailure() async {
+        PipelineBehaviorTransport.configure(.failure)
+        defer { PipelineBehaviorTransport.reset() }
+        var configuration = settings(autoAnswer: true)
+        configuration.fastModel = "classifier-test"
+        let pipeline = AssistantPipeline(client: client(), settings: configuration)
+        let box = EventBox()
+        await pipeline.setEmitter { event, _ in box.add(event) }
+
+        await pipeline.ingest(utterance("Du hast das schon getestet."))
+
+        #expect(await eventually { box.hasClassificationFailure() })
+        #expect(box.startedCount() == 0)
+        await pipeline.reset()
+    }
+
     @Test("Kontextualisierte Frage ersetzt den laufenden Ollama-Prompt")
     func refinedQuestionReachesAnswerPrompt() async {
         PipelineBehaviorTransport.configure(.hold)
@@ -350,7 +402,7 @@ struct AnswerPipelineBehaviorTests {
 /// stream deliberately remains open until cancellation, making the refinement
 /// race deterministic without sleeping inside production code.
 final class PipelineBehaviorTransport: URLProtocol, @unchecked Sendable {
-    enum Mode { case failure, hold }
+    enum Mode { case failure, hold, reply(String) }
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var mode: Mode = .failure
@@ -384,16 +436,22 @@ final class PipelineBehaviorTransport: URLProtocol, @unchecked Sendable {
         let status: Int
         switch current {
         case .failure: status = 500
-        case .hold: status = 200
+        case .hold, .reply: status = 200
         }
         let response = HTTPURLResponse(
             url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
             headerFields: ["Content-Type": "application/x-ndjson"]
         )!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        if case .failure = current {
+        switch current {
+        case .failure:
             client?.urlProtocol(self, didLoad: Data("generation failed".utf8))
             client?.urlProtocolDidFinishLoading(self)
+        case .reply(let body):
+            client?.urlProtocol(self, didLoad: Data((body + "\n").utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        case .hold:
+            break
         }
     }
 

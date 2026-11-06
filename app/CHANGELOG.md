@@ -4,7 +4,11 @@ Dieses Protokoll folgt [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Noch nicht veröffentlicht]
 
+## [1.0.1] – 2026-11-05
+
 ### Behoben
+
+- **Bestätigungsfragen ohne Fragezeichen werden besser erkannt.** Bei Aussagen, die als Rückfrage gemeint sein könnten, prüft das lokale Modell den Gesprächsverlauf vor einer automatischen Antwort.
 
 - **Der Release-Build funktioniert wieder mit Swift 6.3.** Wartende ScreenCaptureKit-Aufrufe werden korrekt gesammelt und fortgesetzt.
 - **Der Start fragt keine Freigabe mehrfach ab.** Die ScreenCaptureKit-Anfrage läuft höchstens einmal; spätere Änderungen öffnest du in den Systemeinstellungen. Core Audio wird nicht still beim Programmstart geprüft. Ein stiller Ausgang gilt nicht mehr als bewiesene Ablehnung.
@@ -88,5 +92,6 @@ Erste Veröffentlichung.
 - Die Erkennungszeit nach dem Sprechen sank von 4.451 ms auf **782 ms**, indem der Abschluss am Tonpegel statt an der Textvermutung ausgerichtet wurde.
 - Mit `gemma3:4b` als Hilfsmodell dauerte die Fragenerkennung 375 ms statt 881 ms mit `gemma3:12b`; zugleich sank die Zahl der Erkennungsfehler um einen.
 
-[Noch nicht veröffentlicht]: https://github.com/PalescoDev/AlfredHelp/compare/v1.0.0...HEAD
+[Noch nicht veröffentlicht]: https://github.com/PalescoDev/AlfredHelp/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/PalescoDev/AlfredHelp/releases/tag/v1.0.1
 [1.0.0]: https://github.com/PalescoDev/AlfredHelp/releases/tag/v1.0.0

@@ -82,6 +82,7 @@ public struct QuestionClassifier: Sendable {
         context: String,
         utterance: String,
         keepAlive: String = "30m",
+        confirmationOnly: Bool = false,
         onEarlyDecision: (@Sendable (Bool) -> Void)? = nil
     ) async -> Verdict? {
         guard !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -93,7 +94,7 @@ public struct QuestionClassifier: Sendable {
             for try await chunk in client.chatStream(
                 model: model,
                 messages: [
-                    .system(Prompts.classifySystem),
+                    .system(confirmationOnly ? Prompts.confirmationClassifySystem : Prompts.classifySystem),
                     .user(Prompts.classifyUser(
                         context: contextExcludingCurrentUtterance(context, utterance: utterance),
                         utterance: utterance

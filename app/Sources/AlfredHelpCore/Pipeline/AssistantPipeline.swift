@@ -290,8 +290,20 @@ public actor AssistantPipeline {
         // ohne jede Wartezeit: bewertet wird sofort, nur der zusammengesetzte
         // statt des angekommenen Textes.
         switch stitcher.offer(utterance, now: now) {
-        case .nothing:
-            return
+        case .nothing(let assessed):
+            // This weak signal is only eligible at balanced or higher sensitivity.
+            guard settings.questionHeuristicThreshold <= 0.30,
+                  !settings.fastModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  TextUtilities.isPossibleConfirmationQuestion(assessed),
+                  !isDuplicateQuestion(assessed, now: now) else { return }
+            classify(
+                utterance,
+                assessedText: assessed,
+                question: assessed,
+                confidence: nil,
+                classificationTicket: classificationSequence.register(),
+                allowsHeuristicFallback: false
+            )
 
         case .waiting:
             // Für sich genommen trägt der Text keine Antwort – Festhalten
@@ -310,11 +322,13 @@ public actor AssistantPipeline {
                 "Question detected, confidence \(confidence, format: .fixed(precision: 2), privacy: .public)"
             )
             let classificationTicket = classificationSequence.register()
+            let requiresModelConfirmation = confidence <= 0.4
+                && TextUtilities.isPossibleConfirmationQuestion(assessed)
             let allowsHeuristicFallback = utterance.confidence.map {
                 $0 >= QuestionClassifier.minimumASRConfidenceForHeuristicFallback
             } ?? true
 
-            if QuestionClassifier.mayUseHeuristicShortcut(
+            if !requiresModelConfirmation, QuestionClassifier.mayUseHeuristicShortcut(
                 questionConfidence: confidence,
                 certaintyShortcut: settings.questionCertaintyShortcut,
                 asrConfidence: utterance.confidence
@@ -335,9 +349,9 @@ public actor AssistantPipeline {
                     utterance,
                     assessedText: assessed,
                     question: question,
-                    confidence: confidence,
+                    confidence: requiresModelConfirmation ? nil : confidence,
                     classificationTicket: classificationTicket,
-                    allowsHeuristicFallback: allowsHeuristicFallback
+                    allowsHeuristicFallback: !requiresModelConfirmation && allowsHeuristicFallback
                 )
             }
         }
@@ -407,7 +421,7 @@ public actor AssistantPipeline {
         _ utterance: Utterance,
         assessedText: String,
         question: String,
-        confidence: Double,
+        confidence: Double?,
         classificationTicket: UInt64,
         allowsHeuristicFallback: Bool
     ) {
@@ -419,7 +433,7 @@ public actor AssistantPipeline {
             // model still loading), a likely question must not wait forever.
             // After 8 s the heuristic verdict answers; the classifier keeps
             // running and may still veto or refine.
-            let fallback: Task<Void, Never>? = confidence >= 0.6 && allowsHeuristicFallback
+            let fallback: Task<Void, Never>? = (confidence ?? 0) >= 0.6 && allowsHeuristicFallback
                 ? Task { [weak self] in
                     try? await Task.sleep(for: .seconds(8))
                     guard !Task.isCancelled else { return }
@@ -438,10 +452,11 @@ public actor AssistantPipeline {
             // ambiguous utterance from costing seconds.
             let verdict = await self.runClassifier(
                 assessedText,
-                currentUtteranceID: utterance.id
+                currentUtteranceID: utterance.id,
+                confirmationOnly: confidence == nil
             ) { isQuestion in
                 fallback?.cancel()
-                guard isQuestion else { return }
+                guard isQuestion, confidence != nil else { return }
                 Task { await self.startAnswerIfCurrent(
                     question: question,
                     utterance: utterance,
@@ -458,7 +473,8 @@ public actor AssistantPipeline {
                 fallbackQuestion: question,
                 generation: classificationGeneration,
                 classificationTicket: classificationTicket,
-                allowsHeuristicFallback: allowsHeuristicFallback
+                allowsHeuristicFallback: allowsHeuristicFallback,
+                requiresModelConfirmation: confidence == nil
             )
         }
         classifyTasks[utterance.id] = task
@@ -502,13 +518,25 @@ public actor AssistantPipeline {
         fallbackQuestion: String,
         generation expectedGeneration: UInt64,
         classificationTicket: UInt64,
-        allowsHeuristicFallback: Bool
+        allowsHeuristicFallback: Bool,
+        requiresModelConfirmation: Bool
     ) {
         guard expectedGeneration == generation,
               classificationTicket >= latestCommittedQuestionTicket,
               let verdict else { return }
         switch verdict {
         case .question(let standalone):
+            if requiresModelConfirmation {
+                // An interrupted classification can yield a status without a question.
+                guard !standalone.isEmpty,
+                      !isDuplicateQuestion(standalone, now: Clock.now()) else { return }
+                commitAutomaticAnswer(
+                    question: standalone,
+                    utterance: utterance,
+                    classificationTicket: classificationTicket
+                )
+                return
+            }
             if currentAnswerID != utterance.id {
                 commitAutomaticAnswer(
                     question: fallbackQuestion,
@@ -520,7 +548,7 @@ public actor AssistantPipeline {
                 refineQuestionText(for: utterance.id, to: standalone)
             }
         case .incomplete:
-            if classificationTicket >= latestCommittedQuestionTicket {
+            if !requiresModelConfirmation {
                 rememberFragment(utterance, text: assessedText)
             }
             cancelAnswerIfStillRunning(for: utterance.id)
@@ -543,6 +571,7 @@ public actor AssistantPipeline {
     private func runClassifier(
         _ text: String,
         currentUtteranceID: UUID,
+        confirmationOnly: Bool = false,
         onEarlyDecision: (@Sendable (Bool) -> Void)? = nil
     ) async -> QuestionClassifier.Verdict? {
         let model = settings.fastModel
@@ -564,6 +593,7 @@ public actor AssistantPipeline {
             context: context,
             utterance: text,
             keepAlive: settings.keepAlive,
+            confirmationOnly: confirmationOnly,
             onEarlyDecision: onEarlyDecision
         )
     }

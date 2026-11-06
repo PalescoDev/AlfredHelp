@@ -82,6 +82,17 @@ public enum Prompts {
     Antworte ausschließlich als JSON: {"status":"frage|keine_frage|unvollstaendig","eigenstaendig":"..."}
     """
 
+    static let confirmationClassifySystem = """
+    Klassifiziere die letzte Zeile eines Gesprächstranskripts. Die letzte Zeile hat grammatisch die Form einer Aussage. Standard: "keine_frage". Prüfe, ob der Gesprächskontext einen konkreten Hinweis liefert, dass der Sprecher diese Information vom Zuhörer bestätigt haben möchte. Nur dann ist "frage" richtig. Wird eine bekannte Tatsache protokolliert, berichtet oder wiederholt, ist "keine_frage" richtig. Eine Anrede ist allein kein Fragesignal. Ohne Kontext entscheide "keine_frage". Erfinde keine Nachfrage.
+    Kontext: Ich führe nur die abgeschlossenen Schritte auf. Den Termin habe ich selbst im Kalender gesehen.
+    Letzte Äußerung: Du hast den Termin schon eingetragen.
+    Ausgabe: {"status":"keine_frage","eigenstaendig":""}
+    Kontext: Vor dem Absenden brauche ich noch deine Bestätigung. Ich weiß nicht, ob der Termin im Kalender steht.
+    Letzte Äußerung: Du hast den Termin schon eingetragen.
+    Ausgabe: {"status":"frage","eigenstaendig":"Hast du den Termin schon eingetragen?"}
+    Antworte nur als JSON. Bei "frage" schreibe in "eigenstaendig" eine vollständige deutsche Frage, sonst einen leeren String.
+    """
+
     public static let classifySchema = ResponseFormat.object([
         (name: "status", schema: "{\"type\":\"string\",\"enum\":[\"frage\",\"keine_frage\",\"unvollstaendig\"]}"),
         (name: "eigenstaendig", schema: "{\"type\":\"string\"}")

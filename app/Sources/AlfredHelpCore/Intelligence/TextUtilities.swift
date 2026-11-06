@@ -606,6 +606,20 @@ public enum TextUtilities {
         return .notQuestion
     }
 
+    /// A confirmation question can have statement word order in the transcript.
+    /// Context is needed to tell it apart from a statement with the same words.
+    static func isPossibleConfirmationQuestion(_ text: String) -> Bool {
+        let split = splitSentences(text)
+        guard split.complete.count + (split.remainder.isEmpty ? 0 : 1) == 1 else { return false }
+        let lowered = text.lowercased()
+        guard !rhetoricalMarkers.contains(where: { lowered.contains($0) }),
+              !reportedSpeechMarkers.contains(where: { lowered.contains($0) }) else { return false }
+        let words = stripLeadingFillers(normalizedWords(lowered))
+        guard words.count >= 3 else { return false }
+        return ["du", "ihr", "sie", "you"].contains(words[0])
+            && interrogativeOpeners.contains(words[1])
+    }
+
     private static func assessSentence(_ sentence: String, isTrailingFragment: Bool) -> QuestionAssessment {
         let trimmed = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .notQuestion }
