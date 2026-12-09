@@ -36,15 +36,32 @@ public enum Prompts {
     /// Zwei Eigenschaften dieses Textes sind messbar teuer, wenn man sie
     /// verliert, und deshalb hier festgehalten:
     ///
-    /// 1. LÄNGE. Bei gemma3 springt die Zeit bis zum ersten Token schlagartig,
-    ///    sobald der GESAMTE Prompt 1024 Token überschreitet – das ist die
-    ///    Größe des Sliding-Window-Blocks. Gemessen auf diesem Rechner:
-    ///    1011 Token → 240 ms, 1041 Token → 2264 ms. Ein Faktor acht für
-    ///    dreißig Token mehr. Der Prompt hier liegt bei rund 710 Token; den
-    ///    Rest bis 1024 braucht der Gesprächsverlauf, den `classifyUser`
-    ///    davorsetzt. Wer hier Text ergänzt, muss anderswo kürzen – und mit
-    ///    `Benchmarks/prompt_probe.py` nachmessen, das die Tokenzahl ausgibt
-    ///    und über der Klippe warnt.
+    /// 1. LÄNGE. Jedes Prompt-Token kostet Zeit, und zwar LINEAR: zwischen 739
+    ///    und 1117 Token steigt die Zeit bis zum ersten Token mit 0,87 ms je
+    ///    Token. Der Prompt hier liegt bei rund 710 Token, also bei etwa
+    ///    620 ms, bevor der Gesprächsverlauf aus `classifyUser` dazukommt.
+    ///    Wer hier Text ergänzt, bezahlt ihn mit dieser Steigung und sollte
+    ///    anderswo kürzen; `Benchmarks/prompt_probe.py` gibt die Tokenzahl
+    ///    aus.
+    ///
+    ///    Hier stand früher eine RECHENKLIPPE bei 1024 Token – „1011 Token →
+    ///    240 ms, 1041 Token → 2264 ms", begründet mit der Größe des
+    ///    Sliding-Window-Blocks. Nachgemessen ist davon nichts
+    ///    reproduzierbar: die Gerade hat zwischen 739 und 1117 Token keinen
+    ///    Sprung. Was dort tatsächlich springt, ist die Wiederverwendung des
+    ///    KV-Caches, und die wirkt in die andere Richtung – sie macht den
+    ///    zweiten Aufruf schnell, statt den ersten langsam:
+    ///
+    ///        derselbe Prompt zweimal, 662 Token            662 → 63 ms
+    ///        gleicher Systemprompt, anderer Schlusssatz,
+    ///        785 Token – KEINE Wiederverwendung            675/679/675 ms
+    ///        dasselbe bei 1097 Token                       945 → 69/70 ms
+    ///
+    ///    Wiederverwendet wird also erst oberhalb eines vollen Batches von
+    ///    1024 Token, und nur der gemeinsame Anfang. Praktische Folge: kurz
+    ///    ist gut, weil die Gerade billig ist – nicht, weil unter 1024 eine
+    ///    Klippe lauert. Ein langer, STABILER Systemprompt ist dagegen besser
+    ///    als ein kurzer, der sich von Aufruf zu Aufruf ändert.
     ///
     /// 2. REIHENFOLGE der JSON-Felder. `status` steht vorn, weil
     ///    `QuestionClassifier.earlyDecision` schon am ersten Buchstaben des
@@ -92,6 +109,65 @@ public enum Prompts {
     Ausgabe: {"status":"frage","eigenstaendig":"Hast du den Termin schon eingetragen?"}
     Antworte nur als JSON. Bei "frage" schreibe in "eigenstaendig" eine vollständige deutsche Frage, sonst einen leeren String.
     """
+
+    /// Dritter Weg der Frageerkennung: nur das Veto im Sofort-Pfad.
+    ///
+    /// Im Sofort-Pfad liegt die Heuristik über `questionCertaintyShortcut`,
+    /// die Antwort läuft also schon. Gefragt ist hier deshalb NICHT „ist das
+    /// eine Frage?" von Null weg, sondern nur „spricht der Sinn gegen den
+    /// Bau?". Dafür braucht es die Hälfte des Textes. Gemessen mit
+    /// demselben Kontext, abwechselnd, sechs Äußerungen (`veto_messung.py`):
+    ///
+    ///     voller Klassifikator   782 Prompt-Token, erstes Token 1380 ms,
+    ///                            Aufruf gesamt 2221 ms
+    ///     dieser Prompt          389 Prompt-Token, erstes Token  576 ms,
+    ///                            Aufruf gesamt  798 ms
+    ///
+    /// Es zählt die Gesamtdauer, nicht nur das erste Token: der Aufruf hält
+    /// den einen Ollama-Platz die ganze Zeit, und daneben entsteht die
+    /// Antwort.
+    ///
+    /// Das Feld `eigenstaendig` fehlt bewusst. Im Sofort-Pfad ist es nicht
+    /// verwertbar: das Urteil trifft erst nach `clearAnswer` ein, und
+    /// `refineQuestionText` steigt dann an `currentAnswerID == utteranceID`
+    /// aus. Es zu erzeugen kostete nur Ausgabetoken – und zwar die teuersten,
+    /// weil der umgeschriebene Satz hinter dem Statuswert steht.
+    ///
+    /// Warum nicht `confirmationClassifySystem` mitbenutzen, der genauso kurz
+    /// ist: dessen Standard ist „keine_frage". Dort ist das richtig – die
+    /// Äußerung hat Aussageform, und der Kontext muss die Nachfrage erst
+    /// belegen. Hier wäre es falsch: eine Äußerung, die nach ihrem Bau
+    /// eindeutig eine Frage ist, würde bei jeder Unsicherheit des Modells
+    /// weggevetoiert, und zwar eine Antwort, die der Nutzer schon liest.
+    ///
+    /// Die drei Statuswerte bleiben dieselben. `QuestionClassifier`
+    /// entscheidet am ersten Buchstaben (f/k/u), und das muss über alle drei
+    /// Prompts hinweg derselbe Buchstabe bleiben.
+    static let vetoClassifySystem = """
+    Du prüfst eine einzelne Äußerung aus einer laufenden Gesprächstranskription nach. Sie sieht nach ihrem Bau eindeutig nach einer Frage aus, und eine Antwort wird dem Nutzer bereits geschrieben. Deine einzige Aufgabe: Widerspricht der Sinn dem Bau?
+
+    Der Text kommt aus Spracherkennung. Satzzeichen fehlen oft, Fragezeichen fast immer – ein fehlendes Fragezeichen spricht NIE gegen eine Frage.
+
+    Standard ist "frage". Ein einzelnes Fragewort ist IMMER "frage" und nie rhetorisch („Warum", „Wieso nicht", „Inwiefern", „How come", „Wozu das Ganze"): der Rest der Frage stand in der Zeile davor. Bitten um Wiederholung sind "frage" („Wie bitte", „Could you repeat that", „Sorry, you broke up").
+
+    Entscheide nur dann anders, wenn einer dieser Fälle klar zutrifft:
+
+    "keine_frage":
+    - rhetorisch, weil der Sprecher sie in DERSELBEN Äußerung selbst beantwortet („Warum ist das so? Weil die Lizenz es verlangt.") – ohne die mitgelieferte Antwort ist es keine Rhetorik
+    - berichtete Frage eines Dritten („Er hat gefragt, ob …")
+    - eingebettetes Fragewort in einer Aussage („Ich weiß nicht, warum …", „Das erklärt, wie …")
+    - „was"/„what" als Relativpronomen statt Fragewort („genau das, was du gesucht hast")
+    - Ankündigung der eigenen nächsten Handlung, auch mit Anrede („Ich schicke dir gleich …", „Ich zeige euch gleich, wie …", „Tell you what, we can …")
+
+    "unvollstaendig": der Sprecher bricht mitten im EIGENEN Gedanken ab („Die Frage ist, ob wir mit dem …"). Ein Fragewort allein ist nie ein Abbruch, sondern eine Nachfrage.
+
+    Im Zweifel "frage". Antworte ausschließlich als JSON: {"status":"frage|keine_frage|unvollstaendig"}
+    """
+
+    /// Schema zum Veto-Prompt: ein einziges Feld. Siehe `vetoClassifySystem`.
+    public static let vetoClassifySchema = ResponseFormat.object([
+        (name: "status", schema: "{\"type\":\"string\",\"enum\":[\"frage\",\"keine_frage\",\"unvollstaendig\"]}")
+    ])
 
     public static let classifySchema = ResponseFormat.object([
         (name: "status", schema: "{\"type\":\"string\",\"enum\":[\"frage\",\"keine_frage\",\"unvollstaendig\"]}"),

@@ -37,6 +37,9 @@ public actor ConversationMemory {
     private var summarizeTask: Task<Void, Never>?
     private var summarizeTaskID: UUID?
     private var lastSummarizedIndex = 0
+    /// Wie oft dieselbe Scheibe schon unlesbar zurückkam. Siehe
+    /// `noteUnreadableSummary`.
+    private var summaryParseFailures = 0
 
     public private(set) var isSummarizing = false
 
@@ -52,6 +55,7 @@ public actor ConversationMemory {
         utterances.removeAll()
         snapshot = MemorySnapshot()
         lastSummarizedIndex = 0
+        summaryParseFailures = 0
     }
 
     public func add(_ utterance: Utterance) {
@@ -220,6 +224,15 @@ public actor ConversationMemory {
         guard !transcript.isEmpty else { return }
 
         let previous = snapshot.promptText
+        // Der Deckel wächst mit der Scheibe, statt bei 600 festgenagelt zu
+        // sein. Gemessen über 14 echte Runden: 408 Prompt-Token, 325 erzeugte
+        // Token – 600 reichten dort bequem. Wächst die Scheibe aber (weil
+        // `summarizeEveryUtterances` höher steht oder weil die Runden lang
+        // sind), läuft die Ausgabe in den Deckel, die schließende Klammer
+        // fehlt, `extractJSON` liefert nichts, und die Scheibe wird endlos neu
+        // versucht. Die Untergrenze bleibt deshalb der gemessene Wert, die
+        // Obergrenze hält einen einzelnen Aufruf trotzdem begrenzt.
+        let predictTokens = min(1200, max(600, TextUtilities.estimatedTokens(transcript) / 2))
         let newIndex = upperBound
         let taskID = UUID()
         isSummarizing = true
@@ -239,7 +252,7 @@ public actor ConversationMemory {
                     // vollständiges Neuladen.
                     options: GenerationOptions(
                         temperature: 0.1,
-                        numPredict: 600,
+                        numPredict: predictTokens,
                         numCtx: numCtx
                     ),
                     format: Prompts.summarySchema,
@@ -251,6 +264,8 @@ public actor ConversationMemory {
                     if self.summarizeTaskID == taskID {
                         onUpdate(self.current())
                     }
+                } else {
+                    self.noteUnreadableSummary(upTo: newIndex, taskID: taskID)
                 }
             } catch is CancellationError {
                 // Session ended.
@@ -268,8 +283,47 @@ public actor ConversationMemory {
         isSummarizing = false
     }
 
+    /// Wie oft dieselbe Scheibe unlesbar zurückkommen darf, bevor sie
+    /// übersprungen wird.
+    static let maximumSummaryParseFailures = 2
+
+    /// Eine Zusammenfassung, die sich nicht lesen lässt, darf die Scheibe nicht
+    /// auf Dauer behalten.
+    ///
+    /// Vorher passierte an dieser Stelle gar nichts: ohne `applySummary` blieb
+    /// `lastSummarizedIndex` stehen, bei der nächsten Äußerung standen alle
+    /// drei Wächter in `summarizeIfNeeded` wieder offen, und derselbe Volllauf
+    /// begann von neuem – gemessen 7,8 s Wanduhr pro Äußerung, auf genau dem
+    /// einen Platz, auf dem auch die Antworten entstehen. Dabei wuchs die
+    /// Scheibe mit dem Gespräch weiter, lief also eher in den Token-Deckel,
+    /// womit die schließende Klammer fehlte und `extractJSON` erneut nichts
+    /// fand: der Fehler fütterte sich selbst. Im Protokoll stand dazu keine
+    /// Zeile – das `catch` unten fängt nur Transportfehler.
+    ///
+    /// Zwei Versuche, weil ein einzelner Fehlschlag auch ein Ausrutscher des
+    /// Modells sein kann; danach gilt die Scheibe als verloren und der Index
+    /// rückt trotzdem vor. Das kostet die Verdichtung dieser Runden – die
+    /// wörtlichen Zeilen im Antwortprompt sind davon nicht betroffen – und
+    /// beendet die Dauerlast.
+    private func noteUnreadableSummary(upTo index: Int, taskID: UUID) {
+        guard summarizeTaskID == taskID else { return }
+        summaryParseFailures += 1
+        let attempt = summaryParseFailures
+        Log.pipeline.error(
+            "Zusammenfassung nicht lesbar (Versuch \(attempt, privacy: .public), Scheibe bis \(index, privacy: .public))"
+        )
+        guard attempt >= Self.maximumSummaryParseFailures else { return }
+        Log.pipeline.error(
+            "Scheibe bis \(index, privacy: .public) wird übersprungen, damit sie nicht endlos neu versucht wird"
+        )
+        snapshot.summarizedUtterances = index
+        lastSummarizedIndex = index
+        summaryParseFailures = 0
+    }
+
     private func applySummary(_ parsed: MemorySnapshot, upTo index: Int, taskID: UUID) {
         guard summarizeTaskID == taskID else { return }
+        summaryParseFailures = 0
         snapshot.summary = parsed.summary.isEmpty ? snapshot.summary : parsed.summary
         snapshot.keyPoints = Self.updatedList(parsed.keyPoints, limit: 14)
         snapshot.openPoints = Self.updatedList(parsed.openPoints, limit: 10)

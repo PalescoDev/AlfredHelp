@@ -1,53 +1,204 @@
-Frageerkennung – Modellstufe (gemma3:4b, 3 Läufe, Variante „final-V3“)
+Frageerkennung – Modellstufe (gemma3:4b, 1 Läufe, Variante „kontextbreite“)
 Beispiele gesamt : 241
-Sofort-Stufe     : 49
-Modell-Stufe     : 105   (davon Gold=frage: 100)
+Sofort-Stufe     : 47
+Modell-Stufe     : 107   (davon Gold=frage: 102)
+Kontextlängen    : 1, 2, 4, 8 Runden
 ─────────────────────────────────────
+Kontext: 1 Runde(n), im Schnitt 14 geschätzte Token
 Nur Modellstufe
-  Precision      : 1.000  (min 1.000 / max 1.000)
+  Precision      : 0.990  (min 0.990 / max 0.990)
   Recall         : 0.980  (min 0.980 / max 0.980)
-  False Positives: 0.0
+  False Positives: 1.0
   False Negatives: 2.0
 Voller Pfad (Heuristik + Modell)
-  Precision      : 1.000  (min 1.000 / max 1.000)
+  Precision      : 0.993  (min 0.993 / max 0.993)
   Recall         : 0.987  (min 0.987 / max 0.987)
 Latenz bis zur Entscheidung
-  Median         : 328 ms
-  p90            : 394 ms
+  Median         : 532 ms
+  p90            : 601 ms
 Stabilität
-  in allen Läufen falsch : 2
+  in allen Läufen falsch : 3
   zwischen Läufen kippend: 0
-
-Durchgehend falsch:
-  · [tag-ohne-zeichen] Das war mit dem Kunden so abgesprochen, korrekt  → Gold: frage
-  · [tag-ohne-zeichen] Der Termin steht, gell  → Gold: frage
-
-Umschreibungen kurzer Nachfragen (letzter Lauf):
-  · „Noch Fragen dazu?“ [Kontext: So funktioniert der neue Freigabeprozess.]
-      → Haben Sie noch Fragen dazu?
-  · „Wie lange“ [Kontext: Die Migration läuft seit heute Morgen.]
-      → Wie lange läuft die Migration bereits?
-  · „How many“ [Kontext: We lost some requests during the deploy.]
-      → Wie viele Anfragen sind während des Deployments verloren gegangen?
-  · „Und danach?“ [Kontext: Zuerst spielen wir das Schema ein.]
-      → Was passiert, nachdem das Schema eingespielt wurde?
-  · „And the cost?“ [Kontext: The rollout takes about three weeks.]
-      → Was sind die Kosten für den Rollout?
-  · „Since when?“ [Kontext: The endpoint has been deprecated.]
-      → Seit wann wurde der Endpunkt außer Betrieb gesetzt?
-  · „Seit wann“ [Kontext: Der alte Endpunkt ist abgeschaltet.]
-      → Seit wann ist der alte Endpunkt abgeschaltet?
-  · „Since when“ [Kontext: That behaviour changed in the last release.]
-      → Seit wann hat sich dieses Verhalten geändert?
-  · „Wie oft“ [Kontext: Der Abgleich läuft automatisch.]
-      → Wie oft läuft der Abgleich automatisch?
-  · „How often“ [Kontext: The sync runs on a schedule.]
-      → Wie oft läuft die Synchronisation?
-  · „Und danach“ [Kontext: Erst kommt der Import, dann die Prüfung.]
-      → Was passiert, nachdem der Import und die Prüfung abgeschlossen sind?
-  · „And the cost“ [Kontext: We would need two extra nodes for that.]
-      → Was sind die Kosten für die zusätzlichen Knoten?
-  · „Bis wann genau“ [Kontext: Die Frist läuft Ende des Quartals ab.]
-      → Bis wann genau läuft die Frist?
-  · „For how long“ [Kontext: We keep the old index around during the switch.]
-      → Wie lange behalten wir den alten Index aufrecht?
+  Durchgehend falsch:
+    · [tag-ohne-zeichen] Das war mit dem Kunden so abgesprochen, korrekt  → Gold: frage
+    · [tag-ohne-zeichen] Der Termin steht, gell  → Gold: frage
+    · [anrede-aussage] Ich sage dir gleich, was dabei rausgekommen ist.  → Gold: keine
+  Umschreibungen kurzer Nachfragen (letzter Lauf):
+    · „Noch Fragen dazu?“ [Kontext: So funktioniert der neue Freigabeprozess.]
+        → Haben Sie noch Fragen dazu, wie der neue Freigabeprozess funktioniert?
+    · „Wie lange“ [Kontext: Die Migration läuft seit heute Morgen.]
+        → Wie lange läuft die Migration bereits?
+    · „How many“ [Kontext: We lost some requests during the deploy.]
+        → Wie viele Anfragen sind während des Deployments verloren gegangen?
+    · „Und danach?“ [Kontext: Zuerst spielen wir das Schema ein.]
+        → Was passiert, nachdem das Schema eingespielt wurde?
+    · „And the cost?“ [Kontext: The rollout takes about three weeks.]
+        → Was sind die Kosten für den Rollout?
+    · „Since when?“ [Kontext: The endpoint has been deprecated.]
+        → Seit wann wurde der Endpunkt außer Betrieb gesetzt?
+    · „Seit wann“ [Kontext: Der alte Endpunkt ist abgeschaltet.]
+        → Seit wann ist der alte Endpunkt abgeschaltet?
+    · „Since when“ [Kontext: That behaviour changed in the last release.]
+        → Seit wann hat sich dieses Verhalten geändert?
+    · „Wie oft“ [Kontext: Der Abgleich läuft automatisch.]
+        → Wie oft läuft der Abgleich automatisch?
+    · „How often“ [Kontext: The sync runs on a schedule.]
+        → Wie oft läuft die Synchronisation?
+    · „Und danach“ [Kontext: Erst kommt der Import, dann die Prüfung.]
+        → Was passiert, nachdem der Import und die Prüfung abgeschlossen sind?
+    · „And the cost“ [Kontext: We would need two extra nodes for that.]
+        → Und was kostet das?
+    · „Bis wann genau“ [Kontext: Die Frist läuft Ende des Quartals ab.]
+        → Bis wann genau läuft die Frist?
+    · „For how long“ [Kontext: We keep the old index around during the switch.]
+        → Wie lange behalten wir den alten Index aufrecht?
+─────────────────────────────────────
+Kontext: 2 Runde(n), im Schnitt 30 geschätzte Token
+Nur Modellstufe
+  Precision      : 0.980  (min 0.980 / max 0.980)
+  Recall         : 0.980  (min 0.980 / max 0.980)
+  False Positives: 2.0
+  False Negatives: 2.0
+Voller Pfad (Heuristik + Modell)
+  Precision      : 0.987  (min 0.987 / max 0.987)
+  Recall         : 0.987  (min 0.987 / max 0.987)
+Latenz bis zur Entscheidung
+  Median         : 529 ms
+  p90            : 631 ms
+Stabilität
+  in allen Läufen falsch : 4
+  zwischen Läufen kippend: 0
+  Durchgehend falsch:
+    · [tag-ohne-zeichen] Das war mit dem Kunden so abgesprochen, korrekt  → Gold: frage
+    · [anrede-aussage] Ich schicke dir gleich, was wir dazu haben.  → Gold: keine
+    · [tag-ohne-zeichen] Der Termin steht, gell  → Gold: frage
+    · [anrede-aussage] Ich sage dir gleich, was dabei rausgekommen ist.  → Gold: keine
+  Umschreibungen kurzer Nachfragen (letzter Lauf):
+    · „Noch Fragen dazu?“ [Kontext: So funktioniert der neue Freigabeprozess.]
+        → Haben Sie noch Fragen zum neuen Freigabeprozess?
+    · „Wie lange“ [Kontext: Die Migration läuft seit heute Morgen.]
+        → Wie lange läuft die Migration bereits?
+    · „How many“ [Kontext: We lost some requests during the deploy.]
+        → Wie viele Anfragen haben wir während des Deployments verloren?
+    · „Und danach?“ [Kontext: Zuerst spielen wir das Schema ein.]
+        → Was passiert, nachdem das Schema eingespielt wurde?
+    · „And the cost?“ [Kontext: The rollout takes about three weeks.]
+        → Was sind die Kosten für den Rollout?
+    · „Since when?“ [Kontext: The endpoint has been deprecated.]
+        → Seit wann wurde der Endpunkt außer Betrieb gesetzt?
+    · „Seit wann“ [Kontext: Der alte Endpunkt ist abgeschaltet.]
+        → Seit wann ist der alte Endpunkt abgeschaltet?
+    · „Since when“ [Kontext: That behaviour changed in the last release.]
+        → Seit wann hat sich dieses Verhalten geändert?
+    · „Wie oft“ [Kontext: Der Abgleich läuft automatisch.]
+        → Wie oft läuft der Abgleich automatisch?
+    · „How often“ [Kontext: The sync runs on a schedule.]
+        → Wie oft läuft die Synchronisation?
+    · „Und danach“ [Kontext: Erst kommt der Import, dann die Prüfung.]
+        → Was passiert, nachdem der Import und die Prüfung abgeschlossen sind?
+    · „And the cost“ [Kontext: We would need two extra nodes for that.]
+        → Und was kostet das?
+    · „Bis wann genau“ [Kontext: Die Frist läuft Ende des Quartals ab.]
+        → Bis wann genau läuft die Frist?
+    · „For how long“ [Kontext: We keep the old index around during the switch.]
+        → Wie lange wird der alte Index aufrechterhalten?
+─────────────────────────────────────
+Kontext: 4 Runde(n), im Schnitt 65 geschätzte Token
+Nur Modellstufe
+  Precision      : 0.971  (min 0.971 / max 0.971)
+  Recall         : 0.990  (min 0.990 / max 0.990)
+  False Positives: 3.0
+  False Negatives: 1.0
+Voller Pfad (Heuristik + Modell)
+  Precision      : 0.980  (min 0.980 / max 0.980)
+  Recall         : 0.993  (min 0.993 / max 0.993)
+Latenz bis zur Entscheidung
+  Median         : 531 ms
+  p90            : 614 ms
+Stabilität
+  in allen Läufen falsch : 4
+  zwischen Läufen kippend: 0
+  Durchgehend falsch:
+    · [anrede-aussage] Ich schicke dir gleich, was wir dazu haben.  → Gold: keine
+    · [tag-ohne-zeichen] Der Termin steht, gell  → Gold: frage
+    · [anrede-aussage] Ich sage dir gleich, was dabei rausgekommen ist.  → Gold: keine
+    · [anrede-aussage] Tell you what, we can take that offline.  → Gold: keine
+  Umschreibungen kurzer Nachfragen (letzter Lauf):
+    · „Noch Fragen dazu?“ [Kontext: So funktioniert der neue Freigabeprozess.]
+        → Haben Sie noch Fragen zum neuen Freigabeprozess?
+    · „Wie lange“ [Kontext: Die Migration läuft seit heute Morgen.]
+        → Wie lange läuft die Migration?
+    · „How many“ [Kontext: We lost some requests during the deploy.]
+        → Wie viele Anfragen haben wir während des Deployments verloren?
+    · „Und danach?“ [Kontext: Zuerst spielen wir das Schema ein.]
+        → Was passiert, nachdem das Schema eingespielt wurde?
+    · „And the cost?“ [Kontext: The rollout takes about three weeks.]
+        → Was sind die Kosten?
+    · „Since when?“ [Kontext: The endpoint has been deprecated.]
+        → Seit wann wurde der Endpunkt außer Betrieb gesetzt?
+    · „Seit wann“ [Kontext: Der alte Endpunkt ist abgeschaltet.]
+        → Seit wann ist der alte Endpunkt abgeschaltet?
+    · „Since when“ [Kontext: That behaviour changed in the last release.]
+        → Seit wann hat sich dieses Verhalten geändert?
+    · „Wie oft“ [Kontext: Der Abgleich läuft automatisch.]
+        → Wie oft läuft der Abgleich automatisch?
+    · „How often“ [Kontext: The sync runs on a schedule.]
+        → Wie oft läuft die Synchronisation?
+    · „Und danach“ [Kontext: Erst kommt der Import, dann die Prüfung.]
+        → Was passiert, nachdem der Import und die Prüfung abgeschlossen sind?
+    · „And the cost“ [Kontext: We would need two extra nodes for that.]
+        → Und was kostet das?
+    · „Bis wann genau“ [Kontext: Die Frist läuft Ende des Quartals ab.]
+        → Bis wann genau läuft die Frist?
+    · „For how long“ [Kontext: We keep the old index around during the switch.]
+        → Wie lange haben wir den alten Index während des Wechsels aufbewahrt?
+─────────────────────────────────────
+Kontext: 8 Runde(n), im Schnitt 138 geschätzte Token
+Nur Modellstufe
+  Precision      : 0.971  (min 0.971 / max 0.971)
+  Recall         : 0.990  (min 0.990 / max 0.990)
+  False Positives: 3.0
+  False Negatives: 1.0
+Voller Pfad (Heuristik + Modell)
+  Precision      : 0.980  (min 0.980 / max 0.980)
+  Recall         : 0.993  (min 0.993 / max 0.993)
+Latenz bis zur Entscheidung
+  Median         : 544 ms
+  p90            : 638 ms
+Stabilität
+  in allen Läufen falsch : 4
+  zwischen Läufen kippend: 0
+  Durchgehend falsch:
+    · [anrede-aussage] Ich schicke dir gleich, was wir dazu haben.  → Gold: keine
+    · [tag-ohne-zeichen] Der Termin steht, gell  → Gold: frage
+    · [anrede-aussage] Ich sage dir gleich, was dabei rausgekommen ist.  → Gold: keine
+    · [anrede-aussage] Tell you what, we can take that offline.  → Gold: keine
+  Umschreibungen kurzer Nachfragen (letzter Lauf):
+    · „Noch Fragen dazu?“ [Kontext: So funktioniert der neue Freigabeprozess.]
+        → Haben Sie noch Fragen zum neuen Freigabeprozess?
+    · „Wie lange“ [Kontext: Die Migration läuft seit heute Morgen.]
+        → Wie lange läuft die Migration bereits?
+    · „How many“ [Kontext: We lost some requests during the deploy.]
+        → Wie viele Anfragen haben wir während des Deploy-Prozesses verloren?
+    · „Und danach?“ [Kontext: Zuerst spielen wir das Schema ein.]
+        → Was passiert, nachdem wir das Schema eingeplayt haben?
+    · „And the cost?“ [Kontext: The rollout takes about three weeks.]
+        → Was sind die Kosten?
+    · „Since when?“ [Kontext: The endpoint has been deprecated.]
+        → Seit wann wurde der Endpunkt außer Betrieb gesetzt?
+    · „Seit wann“ [Kontext: Der alte Endpunkt ist abgeschaltet.]
+        → Seit wann ist der alte Endpunkt abgeschaltet?
+    · „Since when“ [Kontext: That behaviour changed in the last release.]
+        → Seit wann hat sich dieses Verhalten geändert?
+    · „Wie oft“ [Kontext: Der Abgleich läuft automatisch.]
+        → Wie oft läuft der Abgleich?
+    · „How often“ [Kontext: The sync runs on a schedule.]
+        → Wie oft läuft die Synchronisation?
+    · „Und danach“ [Kontext: Erst kommt der Import, dann die Prüfung.]
+        → Was passiert nach dem Import und der Prüfung?
+    · „And the cost“ [Kontext: We would need two extra nodes for that.]
+        → Was sind die Kosten für die zusätzlichen Knoten?
+    · „Bis wann genau“ [Kontext: Die Frist läuft Ende des Quartals ab.]
+        → Bis wann genau läuft die Frist?
+    · „For how long“ [Kontext: We keep the old index around during the switch.]
+        → Wie lange haben wir den alten Index während des Wechsels beibehalten?

@@ -143,6 +143,73 @@ struct ClassifierPromptInvariantTests {
         #expect(Prompts.classifySystem.contains("eigenstaendig"))
     }
 
+    /// Der Veto-Prompt des Sofort-Pfads. Er darf nicht zum zweiten
+    /// Volltextklassifikator wachsen – sein ganzer Zweck ist die Hälfte der
+    /// Prompt-Token (gemessen 389 gegen 782) – und er darf nicht die
+    /// Vorzeichen des Bestätigungsprompts übernehmen: dessen Standard
+    /// „keine_frage" würde im Sofort-Pfad eine Antwort wegvetieren, die der
+    /// Nutzer schon liest.
+    @Test("Der Veto-Prompt fragt nur nach dem Veto und bleibt kurz")
+    func vetoPromptIsLeanAndDefaultsToQuestion() throws {
+        let veto = Prompts.vetoClassifySystem
+
+        // Standard „frage": ausdrücklich und an zwei Stellen, weil genau das
+        // der Unterschied zum Bestätigungsprompt ist.
+        #expect(veto.contains("Standard ist \"frage\""))
+        #expect(veto.lowercased().contains("im zweifel \"frage\""))
+
+        // Kein `eigenstaendig` – weder im Text noch im Schema. Im Sofort-Pfad
+        // kommt das Urteil erst nach `clearAnswer`, die Umformulierung ist
+        // dort nicht mehr anwendbar.
+        #expect(!veto.contains("eigenstaendig"))
+        guard case .schema(let schema) = Prompts.vetoClassifySchema else {
+            Issue.record("vetoClassifySchema ist kein JSON-Schema")
+            return
+        }
+        #expect(!schema.contains("eigenstaendig"))
+        let properties = try #require(schema.range(of: "\"properties\":{"))
+        #expect(schema[properties.upperBound...].hasPrefix("\"status\""))
+        for value in ["frage", "keine_frage", "unvollstaendig"] {
+            #expect(schema.contains("\"\(value)\""), "Statuswert \(value) fehlt im Veto-Schema")
+            #expect(veto.contains(value), "Statuswert \(value) fehlt im Veto-Prompt")
+        }
+
+        // Die Gründe, aus denen ein Veto überhaupt richtig ist, müssen
+        // dastehen – ohne sie vetoiert das Modell nach Gefühl.
+        #expect(veto.contains("Weil"), "Der selbst beantwortete Fall fehlt")
+        #expect(veto.lowercased().contains("berichtete frage")
+                || veto.contains("Er hat gefragt"), "Die berichtete Frage fehlt")
+        #expect(veto.contains("Relativpronomen"))
+        #expect(veto.contains("Ankündigung"))
+
+        // Kürzer als der volle Prompt, und zwar deutlich: knapp über die
+        // Hälfte wäre kein Gewinn, der die zweite Prompt-Fassung trägt.
+        #expect(veto.count < Prompts.classifySystem.count * 2 / 3,
+                "Der Veto-Prompt ist auf Länge gebaut – sonst spart er nichts")
+    }
+
+    /// Die drei Wege dürfen sich nicht vermischen. Besonders: die beiden
+    /// bestehenden behalten genau den Prompt und das Schema, mit denen ihre
+    /// Zahlen gemessen wurden.
+    @Test("Jede Stufe nimmt ihren eigenen Prompt und ihr eigenes Schema")
+    func stagesKeepTheirOwnPrompt() {
+        #expect(QuestionClassifier.Stage.full.systemPrompt == Prompts.classifySystem)
+        #expect(QuestionClassifier.Stage.confirmation.systemPrompt == Prompts.confirmationClassifySystem)
+        #expect(QuestionClassifier.Stage.veto.systemPrompt == Prompts.vetoClassifySystem)
+        #expect(QuestionClassifier.Stage.full.schema == Prompts.classifySchema)
+        #expect(QuestionClassifier.Stage.confirmation.schema == Prompts.classifySchema)
+        #expect(QuestionClassifier.Stage.veto.schema == Prompts.vetoClassifySchema)
+        // Ohne `eigenstaendig` ist nach dem Statuswert nichts mehr zu holen.
+        #expect(QuestionClassifier.Stage.veto.predictTokens < QuestionClassifier.Stage.full.predictTokens)
+
+        // Eine Antwort ohne `eigenstaendig` muss als Frage ohne Umformulierung
+        // ankommen – `applyVerificationVerdict` lässt `refineQuestionText`
+        // dann aus, und genau so ist es gemeint.
+        #expect(QuestionClassifier.parse("{\"status\":\"frage\"}") == .question(standalone: ""))
+        #expect(QuestionClassifier.parse("{\"status\":\"keine_frage\"}") == .notQuestion)
+        #expect(QuestionClassifier.parse("{\"status\":\"unvollstaendig\"}") == .incomplete)
+    }
+
     /// Der Nutzerteil muss den Verlauf und die letzte Äußerung sichtbar
     /// trennen. Verschmelzen beide, beurteilt das Modell die vorletzte Zeile
     /// mit – eine häufige Ursache für falsche „frage“-Urteile.
@@ -275,6 +342,36 @@ struct ClassifierStageBenchmarkTests {
         try? data.write(to: url)
     }
 
+    /// Füllrunden, mit denen der Kontext auf Produktionslänge gebracht wird.
+    ///
+    /// Der Datensatz hat je Beispiel genau EINE Kontextzeile – mehr Verlauf
+    /// steht dort nicht, also muss er nachgebildet werden. Diese Zeilen sind
+    /// bewusst inhaltlich unbeteiligt: sie dürfen die Entscheidung nicht
+    /// erleichtern, sondern nur den Prompt so lang machen, wie er im Betrieb
+    /// ist. Beide Sprecherkennungen kommen vor, weil `recentTranscript` sie
+    /// so setzt.
+    private static let fillerTurns: [String] = [
+        "Gegenüber: Let me quickly share where we stand on the whole thing.",
+        "Mikrofon: Ich habe die Notizen von letzter Woche noch offen.",
+        "Gegenüber: The second batch finished some time during the night.",
+        "Mikrofon: Das deckt sich mit dem, was im Protokoll steht.",
+        "Gegenüber: We had two people out sick, so some of it slipped.",
+        "Mikrofon: Ich hänge die Liste gleich an die Einladung.",
+        "Gegenüber: Nothing else changed on our side since then."
+    ]
+
+    /// Der Kontext für ein Beispiel mit `turns` Runden: Füllrunden davor, die
+    /// echte Kontextzeile als LETZTE. Die Reihenfolge ist nicht beliebig –
+    /// elliptische Nachfragen („Und danach“) hängen genau an der Zeile
+    /// unmittelbar davor.
+    private static func benchmarkContext(
+        for example: QuestionDataset.Example,
+        turns: Int
+    ) -> String {
+        let padding = fillerTurns.suffix(max(0, turns - 1))
+        return (Array(padding) + ["Gegenüber: \(example.kontext)"]).joined(separator: "\n")
+    }
+
     /// Ergebnis eines einzelnen Durchlaufs über alle Modellfälle.
     private struct RunResult {
         var truePositives = 0
@@ -289,6 +386,134 @@ struct ClassifierStageBenchmarkTests {
 
         var precision: Double { Double(truePositives) / Double(max(1, truePositives + falsePositives)) }
         var recall: Double { Double(truePositives) / Double(max(1, truePositives + falseNegatives)) }
+    }
+
+    /// Güte des Vetos im Sofort-Pfad: schlanker Prompt gegen vollen.
+    ///
+    /// Gemessen wird die SOFORT-Stufe, also die Beispiele, die die Heuristik
+    /// mit `questionCertaintyShortcut` (ausgeliefert 0,78) ohne Rückfrage
+    /// beantwortet. Nur dort läuft `verifyInBackground`, und nur dort wird
+    /// der Veto-Prompt überhaupt verschickt.
+    ///
+    /// Die beiden Fehler sind nicht gleich teuer. Ein Veto auf eine echte
+    /// Frage verwirft eine Antwort, die der Nutzer schon liest – das ist der
+    /// Schaden, den dieser Test zählt. Umgekehrt ist die Menge der Nicht-
+    /// Fragen in dieser Stufe winzig (auf beiden Datensätzen zusammen eine
+    /// einzige, siehe `AppSettings.questionCertaintyShortcut`), über den
+    /// Nutzen des Vetos sagt eine Messung hier also nichts Belastbares.
+    @Test("Sofort-Stufe: vetoiert der schlanke Prompt so gut wie der volle?")
+    func vetoStageBenchmark() async throws {
+        guard ProcessInfo.processInfo.environment["ALFREDHELP_LLM_BENCH"] == "1" else {
+            return   // nur auf Anforderung – die CI hat kein Ollama
+        }
+        let environment = ProcessInfo.processInfo.environment
+        let model = environment["ALFREDHELP_FAST_MODEL"] ?? "gemma3:4b"
+        let shortcut = AppSettings().questionCertaintyShortcut
+
+        let client = OllamaClient()
+        guard await client.isReachable() else {
+            Issue.record("Ollama nicht erreichbar")
+            return
+        }
+
+        let examples = try QuestionDataset.load() + QuestionDataset.loadHoldout()
+        let immediate = examples.filter { example in
+            if case .question(let confidence) = TextUtilities.assessQuestion(example.text) {
+                return confidence >= shortcut
+            }
+            return false
+        }
+        #expect(immediate.count > 20, "Die Sofort-Stufe darf nicht leerlaufen")
+
+        struct Outcome {
+            var vetoedQuestions: [String] = []     // Schaden: echte Frage verworfen
+            var vetoedNonQuestions: [String] = []  // Nutzen: Fehlalarm abgefangen
+            var keptNonQuestions = 0
+            var keptQuestions = 0
+            var durations: [Double] = []
+        }
+
+        var outcomes: [String: Outcome] = [:]
+        for stage in [QuestionClassifier.Stage.full, .veto] {
+            var outcome = Outcome()
+            for example in immediate {
+                let start = Clock.now()
+                let verdict = await QuestionClassifier.classify(
+                    client: client,
+                    model: model,
+                    context: Self.benchmarkContext(for: example, turns: 8),
+                    utterance: example.text,
+                    stage: stage
+                )
+                outcome.durations.append((Clock.now() - start) * 1000)
+                // Das Veto greift bei allem außer einem klaren „frage“.
+                var vetoed = true
+                if case .question = verdict { vetoed = false }
+                if case .failed = verdict { vetoed = false }   // kein Urteil = kein Veto
+                let gold = example.label == "frage"
+                switch (gold, vetoed) {
+                case (true, true): outcome.vetoedQuestions.append(example.text)
+                case (true, false): outcome.keptQuestions += 1
+                case (false, true): outcome.vetoedNonQuestions.append(example.text)
+                case (false, false): outcome.keptNonQuestions += 1
+                }
+            }
+            outcomes[stage == .full ? "voll" : "veto"] = outcome
+        }
+
+        var report = """
+        Sofort-Stufe – Güte des Vetos (\(model), 1 Lauf, Schwelle \(shortcut))
+        Beispiele in der Sofort-Stufe : \(immediate.count)
+          davon Gold=frage            : \(immediate.filter { $0.label == "frage" }.count)
+          davon Gold=keine            : \(immediate.filter { $0.label != "frage" }.count)
+        """
+        for key in ["voll", "veto"] {
+            guard let outcome = outcomes[key] else { continue }
+            let sorted = outcome.durations.sorted()
+            let median = sorted.isEmpty ? 0 : sorted[sorted.count / 2]
+            report += """
+            \n─────────────────────────────────────
+            Prompt: \(key)
+              echte Fragen verworfen (Schaden) : \(outcome.vetoedQuestions.count)
+              echte Fragen behalten            : \(outcome.keptQuestions)
+              Nicht-Fragen verworfen (Nutzen)  : \(outcome.vetoedNonQuestions.count)
+              Nicht-Fragen behalten            : \(outcome.keptNonQuestions)
+              Aufrufdauer Median               : \(String(format: "%.0f", median)) ms
+            """
+            if !outcome.vetoedQuestions.isEmpty {
+                report += "\n  Verworfen:\n" + outcome.vetoedQuestions
+                    .map { "    · \($0)" }.joined(separator: "\n")
+            }
+        }
+        print(report)
+
+        let reportURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Benchmarks/veto_sofortstufe_report.txt")
+        try? report.write(to: reportURL, atomically: true, encoding: .utf8)
+
+        // Diese Messung hat den Ausschlag gegeben, das Veto ZWEISTUFIG zu
+        // bauen: der schlanke Prompt verwarf hier 8 (erste Fassung) bzw. 4
+        // (jetzige Fassung) von 94 echten Fragen, der volle keine. Allein
+        // genommen wäre er also kein Ersatz. `verifiedVeto` lässt ein Veto
+        // deshalb nur mit Gegenzeichnung durch den vollen Prompt gelten –
+        // die Güte des Vetos ist damit die des vollen Prompts, und zwar
+        // konstruktiv und nicht nach Messglück.
+        //
+        // Geprüft wird hier deshalb nicht mehr die Güte, sondern das
+        // KOSTENMODELL: die Gegenprobe muss die Ausnahme bleiben, sonst
+        // zahlt der Sofort-Pfad beide Aufrufe statt einem. Die Grenze ist
+        // mit einem Zehntel der Stufe bewusst weit (gemessen 4 von 94); ein
+        // Lauf je Prompt trägt keine engere Aussage.
+        let damageFull = outcomes["voll"]?.vetoedQuestions.count ?? 0
+        let damageVeto = outcomes["veto"]?.vetoedQuestions.count ?? 0
+        #expect(damageVeto <= max(2, immediate.count / 10),
+                Comment(rawValue: "Der schlanke Prompt will \(damageVeto) von \(immediate.count) "
+                        + "echten Fragen verwerfen (der volle: \(damageFull)) – so oft darf die "
+                        + "Gegenprobe nicht nötig sein, sonst ist der zweistufige Weg teurer "
+                        + "als der volle Prompt allein"))
     }
 
     @Test("Modellstufe: Präzision, Recall, Fehlalarme, Latenz")
@@ -342,124 +567,152 @@ struct ClassifierStageBenchmarkTests {
             if !gold && !predicted { heuristicTN += 1 }
         }
 
-        var results: [RunResult] = []
-        for _ in 0..<runs {
-            var result = RunResult()
-            for example in modelStage {
-                let gold = example.label == "frage"
-                let start = Clock.now()
-                let box = EarlyDecisionBox()
-                let verdict = await QuestionClassifier.classify(
-                    client: client,
-                    model: model,
-                    context: "Gegenüber: \(example.kontext)",
-                    utterance: example.text,
-                    onEarlyDecision: { isQuestion in
-                        box.record(isQuestion: isQuestion, at: Clock.now())
-                    }
-                )
-                var predicted = false
-                var latency = (Clock.now() - start) * 1000
-                if let early = box.snapshot() {
-                    predicted = early.isQuestion
-                    latency = (early.at - start) * 1000
-                } else if case .question = verdict {
-                    predicted = true
-                }
-                if case .question(let standalone) = verdict {
-                    result.rewrites[example.text] = standalone
-                }
-                result.decisions[example.text] = predicted
-                if gold && predicted { result.truePositives += 1; result.latencies.append(latency) }
-                if !gold && predicted { result.falsePositives += 1 }
-                if gold && !predicted { result.falseNegatives += 1 }
-                if !gold && !predicted { result.trueNegatives += 1 }
-            }
-            results.append(result)
-        }
-
-        // ── Auswertung ──────────────────────────────────────────────────
-        // Ein Fall gilt nur dann als sicher richtig, wenn er in ALLEN Läufen
-        // richtig lag. Fälle, die zwischen den Läufen kippen, werden getrennt
-        // ausgewiesen: sie sind der Rauschanteil, gegen den man eine
-        // Prompt-Änderung nicht messen darf.
-        var alwaysWrong: [(String, String, Bool)] = []   // Text, Kategorie, Goldwert
-        var unstable: [(String, String, Int)] = []       // Text, Kategorie, wie oft „Frage“
-        for example in modelStage {
-            let gold = example.label == "frage"
-            let asQuestion = results.filter { $0.decisions[example.text] == true }.count
-            if asQuestion == 0 && gold { alwaysWrong.append((example.text, example.kategorie, gold)) }
-            else if asQuestion == runs && !gold { alwaysWrong.append((example.text, example.kategorie, gold)) }
-            else if asQuestion != 0 && asQuestion != runs { unstable.append((example.text, example.kategorie, asQuestion)) }
-        }
-
-        let precisions = results.map(\.precision)
-        let recalls = results.map(\.recall)
-        let allLatencies = results.flatMap(\.latencies).sorted()
-        let median = allLatencies.isEmpty ? 0 : allLatencies[allLatencies.count / 2]
-        let p90 = allLatencies.isEmpty ? 0
-            : allLatencies[min(allLatencies.count - 1, Int(Double(allLatencies.count) * 0.9))]
-
-        // Voller Pfad: Heuristik-Entscheidungen plus Modellstufe, gemittelt.
-        let fullPrecision = results.map { r in
-            Double(heuristicTP + r.truePositives)
-                / Double(max(1, heuristicTP + r.truePositives + heuristicFP + r.falsePositives))
-        }
-        let fullRecall = results.map { r in
-            Double(heuristicTP + r.truePositives)
-                / Double(max(1, heuristicTP + r.truePositives + heuristicFN + r.falseNegatives))
-        }
-
-        func format(_ values: [Double]) -> String {
-            let mean = values.reduce(0, +) / Double(values.count)
-            return String(format: "%.3f  (min %.3f / max %.3f)", mean, values.min() ?? 0, values.max() ?? 0)
-        }
-        func mean(_ values: [Int]) -> String {
-            String(format: "%.1f", Double(values.reduce(0, +)) / Double(values.count))
-        }
-
+        // Über mehrere Kontextlängen, nicht über eine.
+        //
+        // Hier stand genau EINE Kontextzeile ("Gegenüber: …"). Die App
+        // verschickt aber `turns: 8, tokenBudget: 600` aus
+        // `AssistantPipeline.runClassifier` – bei gemessenen 4,37 Zeichen je
+        // Token sind 600 geschätzte Token rund 2040 Zeichen und damit ~467
+        // echte Token zusätzlich zum Systemprompt. Die hier ausgewiesene
+        // Latenz beschrieb also einen Prompt, den die App nie sendet.
+        let turnCounts = (environment["ALFREDHELP_BENCH_CONTEXT_TURNS"] ?? "1,2,4,8")
+            .split(separator: ",")
+            .compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+            .filter { $0 >= 1 }
         var report = """
         Frageerkennung – Modellstufe (\(model), \(runs) Läufe, Variante „\(label)“)
         Beispiele gesamt : \(examples.count)
         Sofort-Stufe     : \(immediateCount)
         Modell-Stufe     : \(modelStage.count)   (davon Gold=frage: \(modelStage.filter { $0.label == "frage" }.count))
-        ─────────────────────────────────────
-        Nur Modellstufe
-          Precision      : \(format(precisions))
-          Recall         : \(format(recalls))
-          False Positives: \(mean(results.map(\.falsePositives)))
-          False Negatives: \(mean(results.map(\.falseNegatives)))
-        Voller Pfad (Heuristik + Modell)
-          Precision      : \(format(fullPrecision))
-          Recall         : \(format(fullRecall))
-        Latenz bis zur Entscheidung
-          Median         : \(String(format: "%.0f", median)) ms
-          p90            : \(String(format: "%.0f", p90)) ms
-        Stabilität
-          in allen Läufen falsch : \(alwaysWrong.count)
-          zwischen Läufen kippend: \(unstable.count)
+        Kontextlängen    : \(turnCounts.map(String.init).joined(separator: ", ")) Runden
         """
+        var allPrecisions: [Double] = []
+        var allRecalls: [Double] = []
 
-        if !alwaysWrong.isEmpty {
-            report += "\n\nDurchgehend falsch:\n" + alwaysWrong.map {
-                "  · [\($0.1)] \($0.0)  → Gold: \($0.2 ? "frage" : "keine")"
-            }.joined(separator: "\n")
-        }
-        if !unstable.isEmpty {
-            report += "\n\nWackelkandidaten (x von \(runs) Läufen „frage“):\n" + unstable.map { entry in
-                let gold = modelStage.first(where: { $0.text == entry.0 })?.label ?? "?"
-                return "  · [\(entry.1)] \(entry.0)  → \(entry.2)/\(runs), Gold: \(gold)"
-            }.joined(separator: "\n")
-        }
+        for turns in turnCounts {
+            var results: [RunResult] = []
+            var promptTokens: [Int] = []
+            for _ in 0..<runs {
+                var result = RunResult()
+                for example in modelStage {
+                    let gold = example.label == "frage"
+                    let context = Self.benchmarkContext(for: example, turns: turns)
+                    promptTokens.append(TextUtilities.estimatedTokens(context))
+                    let start = Clock.now()
+                    let box = EarlyDecisionBox()
+                    let verdict = await QuestionClassifier.classify(
+                        client: client,
+                        model: model,
+                        context: context,
+                        utterance: example.text,
+                        onEarlyDecision: { isQuestion in
+                            box.record(isQuestion: isQuestion, at: Clock.now())
+                        }
+                    )
+                    var predicted = false
+                    var latency = (Clock.now() - start) * 1000
+                    if let early = box.snapshot() {
+                        predicted = early.isQuestion
+                        latency = (early.at - start) * 1000
+                    } else if case .question = verdict {
+                        predicted = true
+                    }
+                    if case .question(let standalone) = verdict {
+                        result.rewrites[example.text] = standalone
+                    }
+                    result.decisions[example.text] = predicted
+                    if gold && predicted { result.truePositives += 1; result.latencies.append(latency) }
+                    if !gold && predicted { result.falsePositives += 1 }
+                    if gold && !predicted { result.falseNegatives += 1 }
+                    if !gold && !predicted { result.trueNegatives += 1 }
+                }
+                results.append(result)
+            }
 
-        // Die Umschreibungen der kurzen Nachfragen sind das zweite Ziel: sie
-        // gehen als Frage ins Antwortmodell. „Und danach?“ muss zu einer
-        // Frage werden, die für sich steht.
-        let elliptical = modelStage.filter { $0.kategorie == "ellipse" || $0.kategorie == "kurzfrage" }
-        if !elliptical.isEmpty, let last = results.last {
-            report += "\n\nUmschreibungen kurzer Nachfragen (letzter Lauf):\n" + elliptical.map {
-                "  · „\($0.text)“ [Kontext: \($0.kontext)]\n      → \(last.rewrites[$0.text] ?? "—")"
-            }.joined(separator: "\n")
+            // ── Auswertung ──────────────────────────────────────────────────
+            // Ein Fall gilt nur dann als sicher richtig, wenn er in ALLEN
+            // Läufen richtig lag. Fälle, die zwischen den Läufen kippen,
+            // werden getrennt ausgewiesen: sie sind der Rauschanteil, gegen
+            // den man eine Prompt-Änderung nicht messen darf.
+            var alwaysWrong: [(String, String, Bool)] = []   // Text, Kategorie, Goldwert
+            var unstable: [(String, String, Int)] = []       // Text, Kategorie, wie oft „Frage“
+            for example in modelStage {
+                let gold = example.label == "frage"
+                let asQuestion = results.filter { $0.decisions[example.text] == true }.count
+                if asQuestion == 0 && gold { alwaysWrong.append((example.text, example.kategorie, gold)) }
+                else if asQuestion == runs && !gold { alwaysWrong.append((example.text, example.kategorie, gold)) }
+                else if asQuestion != 0 && asQuestion != runs { unstable.append((example.text, example.kategorie, asQuestion)) }
+            }
+
+            let precisions = results.map(\.precision)
+            let recalls = results.map(\.recall)
+            allPrecisions += precisions
+            allRecalls += recalls
+            let allLatencies = results.flatMap(\.latencies).sorted()
+            let median = allLatencies.isEmpty ? 0 : allLatencies[allLatencies.count / 2]
+            let p90 = allLatencies.isEmpty ? 0
+                : allLatencies[min(allLatencies.count - 1, Int(Double(allLatencies.count) * 0.9))]
+            let meanPromptTokens = promptTokens.isEmpty ? 0
+                : promptTokens.reduce(0, +) / promptTokens.count
+
+            // Voller Pfad: Heuristik-Entscheidungen plus Modellstufe, gemittelt.
+            let fullPrecision = results.map { r in
+                Double(heuristicTP + r.truePositives)
+                    / Double(max(1, heuristicTP + r.truePositives + heuristicFP + r.falsePositives))
+            }
+            let fullRecall = results.map { r in
+                Double(heuristicTP + r.truePositives)
+                    / Double(max(1, heuristicTP + r.truePositives + heuristicFN + r.falseNegatives))
+            }
+
+            func format(_ values: [Double]) -> String {
+                let mean = values.reduce(0, +) / Double(values.count)
+                return String(format: "%.3f  (min %.3f / max %.3f)", mean, values.min() ?? 0, values.max() ?? 0)
+            }
+            func mean(_ values: [Int]) -> String {
+                String(format: "%.1f", Double(values.reduce(0, +)) / Double(values.count))
+            }
+
+            report += """
+            \n─────────────────────────────────────
+            Kontext: \(turns) Runde(n), im Schnitt \(meanPromptTokens) geschätzte Token
+            Nur Modellstufe
+              Precision      : \(format(precisions))
+              Recall         : \(format(recalls))
+              False Positives: \(mean(results.map(\.falsePositives)))
+              False Negatives: \(mean(results.map(\.falseNegatives)))
+            Voller Pfad (Heuristik + Modell)
+              Precision      : \(format(fullPrecision))
+              Recall         : \(format(fullRecall))
+            Latenz bis zur Entscheidung
+              Median         : \(String(format: "%.0f", median)) ms
+              p90            : \(String(format: "%.0f", p90)) ms
+            Stabilität
+              in allen Läufen falsch : \(alwaysWrong.count)
+              zwischen Läufen kippend: \(unstable.count)
+            """
+
+            if !alwaysWrong.isEmpty {
+                report += "\n  Durchgehend falsch:\n" + alwaysWrong.map {
+                    "    · [\($0.1)] \($0.0)  → Gold: \($0.2 ? "frage" : "keine")"
+                }.joined(separator: "\n")
+            }
+            if !unstable.isEmpty {
+                report += "\n  Wackelkandidaten (x von \(runs) Läufen „frage“):\n" + unstable.map { entry in
+                    let gold = modelStage.first(where: { $0.text == entry.0 })?.label ?? "?"
+                    return "    · [\(entry.1)] \(entry.0)  → \(entry.2)/\(runs), Gold: \(gold)"
+                }.joined(separator: "\n")
+            }
+
+            // Die Umschreibungen der kurzen Nachfragen sind das zweite Ziel:
+            // sie gehen als Frage ins Antwortmodell. „Und danach?“ muss zu
+            // einer Frage werden, die für sich steht.
+            let elliptical = modelStage.filter { $0.kategorie == "ellipse" || $0.kategorie == "kurzfrage" }
+            if !elliptical.isEmpty, let last = results.last {
+                report += "\n  Umschreibungen kurzer Nachfragen (letzter Lauf):\n" + elliptical.map {
+                    "    · „\($0.text)“ [Kontext: \($0.kontext)]\n        → \(last.rewrites[$0.text] ?? "—")"
+                }.joined(separator: "\n")
+            }
         }
         print(report)
 
@@ -470,6 +723,8 @@ struct ClassifierStageBenchmarkTests {
             .appendingPathComponent("Benchmarks/frage_promptstufe_report.txt")
         try? report.write(to: reportURL, atomically: true, encoding: .utf8)
 
+        let precisions = allPrecisions
+        let recalls = allRecalls
         // Absicherung, keine Zielmarke: die Messung soll berichten, nicht
         // beim ersten Ausreißer die Suite abbrechen.
         #expect(precisions.allSatisfy { $0 >= 0.8 })

@@ -73,6 +73,53 @@ public struct QuestionClassifier: Sendable {
         return nil
     }
 
+    /// Welche Frage dem Modell gestellt wird – und damit, welcher Prompt und
+    /// welches Schema hinausgehen.
+    ///
+    /// Eine Aufzählung statt eines zweiten `Bool`: die drei Wege schließen
+    /// sich aus, und zwei Schalter nebeneinander hätten vier Zustände, von
+    /// denen einer keinen Sinn hat. Jeder Weg trägt seine Prompt- und
+    /// Ausgabetokenkosten, die Reihenfolge hier ist die absteigende.
+    public enum Stage: Sendable {
+        /// Vollständige Beurteilung samt umgeschriebener, eigenständiger
+        /// Frage. Gemessen 782 Prompt-Token, 1380 ms bis zum ersten Token,
+        /// 2221 ms für den ganzen Aufruf.
+        case full
+        /// Äußerung in Aussageform: nur das Modell kann sagen, ob der
+        /// Kontext eine Rückfrage belegt. Standard dort ist „keine_frage".
+        case confirmation
+        /// Sofort-Pfad: die Antwort läuft schon, es geht allein um das Veto.
+        /// Ohne `eigenstaendig`; gemessen 389 Prompt-Token, 576 ms bis zum
+        /// ersten Token, 798 ms für den ganzen Aufruf.
+        case veto
+
+        var systemPrompt: String {
+            switch self {
+            case .full: return Prompts.classifySystem
+            case .confirmation: return Prompts.confirmationClassifySystem
+            case .veto: return Prompts.vetoClassifySystem
+            }
+        }
+
+        var schema: ResponseFormat {
+            switch self {
+            case .full, .confirmation: return Prompts.classifySchema
+            case .veto: return Prompts.vetoClassifySchema
+            }
+        }
+
+        /// Ohne das Feld `eigenstaendig` ist nach dem Statuswert nichts mehr
+        /// zu holen. 24 Token reichen für `{"status":"unvollstaendig"}` mit
+        /// reichlich Luft und decken den Fall ab, dass ein Server das Schema
+        /// ignoriert und Fließtext schreibt.
+        var predictTokens: Int {
+            switch self {
+            case .full, .confirmation: return 220
+            case .veto: return 24
+            }
+        }
+    }
+
     /// Runs the classifier. `onEarlyDecision` fires once, the moment the
     /// verdict's first token arrives; the returned verdict carries the full
     /// result including the context-resolved standalone question.
@@ -83,7 +130,7 @@ public struct QuestionClassifier: Sendable {
         utterance: String,
         keepAlive: String = "30m",
         numCtx: Int = AppSettings.helperContextTokens,
-        confirmationOnly: Bool = false,
+        stage: Stage = .full,
         onEarlyDecision: (@Sendable (Bool) -> Void)? = nil
     ) async -> Verdict? {
         guard !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -95,7 +142,7 @@ public struct QuestionClassifier: Sendable {
             for try await chunk in client.chatStream(
                 model: model,
                 messages: [
-                    .system(confirmationOnly ? Prompts.confirmationClassifySystem : Prompts.classifySystem),
+                    .system(stage.systemPrompt),
                     .user(Prompts.classifyUser(
                         context: contextExcludingCurrentUtterance(context, utterance: utterance),
                         utterance: utterance
@@ -105,8 +152,12 @@ public struct QuestionClassifier: Sendable {
                 // teilt dieses Modell seinen Prozess mit der Antwort, muss
                 // hier dieselbe Zahl stehen, sonst lädt Ollama bei jeder
                 // Frage neu. Siehe `AppSettings.contextTokens(forModel:)`.
-                options: GenerationOptions(temperature: 0, numPredict: 220, numCtx: numCtx),
-                format: Prompts.classifySchema,
+                options: GenerationOptions(
+                    temperature: 0,
+                    numPredict: stage.predictTokens,
+                    numCtx: numCtx
+                ),
+                format: stage.schema,
                 think: modelSupportsThinking(model) ? false : nil,
                 keepAlive: keepAlive
             ) {

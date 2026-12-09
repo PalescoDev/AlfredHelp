@@ -83,6 +83,11 @@ public actor AssistantPipeline {
         pendingRefinement = nil
         for task in classifyTasks.values { task.cancel() }
         classifyTasks.removeAll()
+        for task in fragmentReassessTasks.values { task.cancel() }
+        fragmentReassessTasks.removeAll()
+        summaryTask?.cancel()
+        summaryTask = nil
+        summaryDueSince = nil
         classificationSequence = QuestionClassifier.Sequence()
         latestCommittedQuestionTicket = 0
         stitcher.removeAll()
@@ -153,24 +158,37 @@ public actor AssistantPipeline {
         await memory.add(stored)
         publish(.utteranceAdded(stored))
 
-        if settings.translationEnabled && stored.german == nil {
-            await scheduleTranslation(for: stored)
-        }
-
+        // Reihenfolge: zuerst die Frage, dann die Übersetzung.
+        //
+        // Ollama läuft hier mit einem einzigen Platz (`-np 1`): jede Anfrage
+        // wartet vollständig auf die vorige. Wer zuerst eine Anfrage
+        // abschickt, hat gewonnen – und das war bisher strukturell die
+        // Übersetzung, weil sie ihren Task vor der Frageerkennung bekam.
+        // Gemessen: erstes Antworttoken allein nach 679 ms (694/679/676),
+        // mit einer 20 ms zuvor gestarteten Übersetzung derselben Äußerung
+        // nach 1053/1115/1055 ms. 375–435 ms bei JEDER automatisch
+        // beantworteten Frage, für eine deutsche Zeile, die niemand liest,
+        // während er eine Antwort vorliest.
+        //
+        // Die Reihenfolge hier allein genügt nicht – der Antwortaufruf
+        // entsteht in einem Task, die Übersetzung könnte ihn also trotzdem
+        // überholen. Der eigentliche Vorrang steckt in `yieldToAnswer`, das
+        // `runTranslation` ganz vorn abwartet.
         let shouldConsider = settings.autoAnswerEnabled
             && (!settings.answerOnlySystemAudio || stored.source == .system)
         if shouldConsider {
             considerQuestion(stored)
         }
 
-        await memory.summarizeIfNeeded(
-            model: summaryModel,
-            numCtx: settings.contextTokens(forModel: summaryModel),
-            every: settings.summarizeEveryUtterances,
-            keepVerbatim: settings.verbatimTurns
-        ) { [weak self] snapshot in
-            Task { await self?.publish(.memory(snapshot)) }
+        if settings.translationEnabled && stored.german == nil {
+            await scheduleTranslation(for: stored)
         }
+
+        // Die Zusammenfassung lief früher von hier aus los – also genau dann,
+        // wenn eine neue Äußerung ankommt und damit mit der größten
+        // Wahrscheinlichkeit eine Antwort entsteht. Sie ist aber
+        // Hintergrundarbeit ohne Frist und wartet jetzt auf eine Ruhephase.
+        scheduleSummaryWhenIdle()
     }
 
     private func publish(_ event: PipelineEvent) {
@@ -230,6 +248,10 @@ public actor AssistantPipeline {
         generation scheduledGeneration: UInt64
     ) async {
         guard scheduledGeneration == generation else { return }
+        // Vorrang für eine Antwort, die noch auf ihr erstes Token wartet.
+        // Siehe `ingest` und `yieldToAnswer`.
+        await yieldToAnswer()
+        guard !Task.isCancelled, scheduledGeneration == generation else { return }
         let context = await memory.translationContext()
         guard scheduledGeneration == generation else { return }
         let messages: [ChatMessage] = [
@@ -277,8 +299,22 @@ public actor AssistantPipeline {
             return
         }
 
+        guard scheduledGeneration == generation else { return }
         let german = TextUtilities.cleanModelText(accumulated)
-        guard !german.isEmpty, scheduledGeneration == generation else { return }
+        // Ein leeres Ergebnis ist kein „nichts zu tun", sondern ein Fehlschlag
+        // wie der Transportfehler zwei Zeilen höher – und wird genauso
+        // behandelt. Leer bleibt übrig, wenn das Modell nur „Übersetzung:",
+        // nur Anführungszeichen oder einen Denkblock geliefert hat;
+        // `cleanModelText` streicht all das weg. Ohne diesen Zweig gab es
+        // kein `isFinal: true`: die zuvor veröffentlichten Zwischenstände
+        // blieben als nie abgeschlossener halber Satz stehen, die Äußerung
+        // behielt `german == nil` bis zum Sitzungsende, und im Protokoll
+        // stand dazu keine Zeile.
+        guard !german.isEmpty else {
+            Log.pipeline.error("Übersetzung kam leer zurück; es gilt der Originaltext")
+            publish(.translation(id: utterance.id, german: utterance.original, isFinal: true))
+            return
+        }
 
         var updated = utterance
         updated.german = german
@@ -286,6 +322,117 @@ public actor AssistantPipeline {
         guard scheduledGeneration == generation else { return }
         publish(.translation(id: utterance.id, german: german, isFinal: true))
         Log.pipeline.debug("Translation in \(Clock.millis(since: started), privacy: .public) ms")
+    }
+
+    // MARK: - Zusammenfassung
+
+    private var summaryTask: Task<Void, Never>?
+    /// Seit wann eine Zusammenfassung fällig ist, aber noch auf Ruhe wartet.
+    private var summaryDueSince: Double?
+
+    /// So lange muss nichts anderes den Platz gebraucht haben, bevor die
+    /// Zusammenfassung ihn nimmt. Zwei Sekunden sind mehr als das Dreifache
+    /// der Sprechpause, die eine Äußerung beendet
+    /// (`SessionCoordinator.speechPauseSeconds`, 0,6 s) – es ist also keine
+    /// Atempause mitten im Satz, sondern eine echte Lücke im Gespräch.
+    private static let summaryQuietSeconds: Double = 2
+
+    /// Irgendwann muss sie trotzdem laufen. Eine Zusammenfassung, die in einer
+    /// durchgehend geredeten Besprechung nie startet, ist genauso ein Fehler
+    /// wie eine, die dazwischenfährt: ohne sie trägt der Antwortprompt nur
+    /// noch die wörtlichen Runden.
+    private static let summaryMaximumDeferralSeconds: Double = 60
+
+    /// Die Zusammenfassung ist Hintergrundarbeit ohne Frist – und das teuerste
+    /// Einzelstück auf dem einen Platz.
+    ///
+    /// Gemessen mit 14 echten Runden (408 Prompt-Token, 325 erzeugte):
+    /// 7789 ms Wanduhr, nicht unterbrechbar. Startete 100 ms später ein
+    /// Antwortaufruf, kam dessen erstes Token nach 8349 ms statt 679 ms.
+    /// Ausgelöst wurde sie bisher am Ende JEDER Äußerung, also genau in dem
+    /// Moment, in dem eine Antwort entstehen kann. Jetzt wartet sie auf eine
+    /// Ruhephase: keine laufende Antwort, keine laufende Klassifikation,
+    /// keine wartende Übersetzung, und das für `summaryQuietSeconds`.
+    private func scheduleSummaryWhenIdle() {
+        guard summaryTask == nil else { return }
+        if summaryDueSince == nil { summaryDueSince = Clock.now() }
+        let expectedGeneration = generation
+        summaryTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.summaryQuietSeconds))
+            guard !Task.isCancelled else { return }
+            await self?.summarizeIfQuiet(generation: expectedGeneration)
+        }
+    }
+
+    private func summarizeIfQuiet(generation expectedGeneration: UInt64) async {
+        summaryTask = nil
+        guard expectedGeneration == generation else {
+            summaryDueSince = nil
+            return
+        }
+        let overdue = summaryDueSince.map {
+            Clock.now() - $0 >= Self.summaryMaximumDeferralSeconds
+        } ?? false
+        if !overdue, await !hasQuietSlot() {
+            scheduleSummaryWhenIdle()
+            return
+        }
+        summaryDueSince = nil
+        await memory.summarizeIfNeeded(
+            model: summaryModel,
+            numCtx: settings.contextTokens(forModel: summaryModel),
+            every: settings.summarizeEveryUtterances,
+            keepVerbatim: settings.verbatimTurns
+        ) { [weak self] snapshot in
+            Task { await self?.publish(.memory(snapshot)) }
+        }
+    }
+
+    /// Ob gerade niemand den einen Platz braucht. `fragmentReassessTasks`
+    /// zählt hier nicht mit: das sind Zeitgeber, keine Modellaufrufe.
+    private func hasQuietSlot() async -> Bool {
+        guard currentAnswerID == nil, classifyTasks.isEmpty else { return false }
+        return !(await translationQueue.isBusy)
+    }
+
+    // MARK: - Vorrang auf dem einen Platz
+
+    /// Obergrenze für das Zurückhalten. Nur eine Notbremse gegen einen Aufruf,
+    /// der überhaupt nicht mehr liefert: warm kommt das erste Antworttoken
+    /// nach 0,68–1,1 s, und selbst ein vollständiger Ladevorgang war in der
+    /// Diagnose zu „zwei Kontextgrößen" nach 5,6 s durch.
+    private static let answerPrecedenceLimitSeconds: Double = 6
+
+    /// Hält den Aufrufer zurück, solange eine Antwort noch auf ihr erstes
+    /// Token wartet.
+    ///
+    /// Das erste Token ist der Beweis, dass der Antwortaufruf den Platz hat.
+    /// Danach ist Zurückhalten sinnlos: eine weitere Anfrage wartet dann
+    /// ohnehin in Ollamas eigener Reihe und kostet die Antwort nichts mehr.
+    /// Vorher ist es alles: wer vor der Antwort abschickt, schiebt deren
+    /// erstes Token um seine eigene Laufzeit nach hinten.
+    ///
+    /// Bewusst in Kauf genommen: die deutsche Zeile im Transkript hinkt der
+    /// Antwort jetzt um die Zeit bis zum ersten Antworttoken nach, also um
+    /// 0,7–1,1 s (nachgemessen: Übersetzung erstes Token 2843/2895/3183 ms,
+    /// wenn sie hinter der Antwort anläuft). Das ist der Preis dafür, dass
+    /// die Antwort wieder bei 678–746 ms statt bei 1053–1115 ms beginnt –
+    /// und gelesen wird in diesem Moment die Antwort, nicht das Transkript.
+    ///
+    /// Gewartet wird auf JEDE noch stumme Antwort, nicht nur auf die zu
+    /// dieser Äußerung: die Übersetzung der NÄCHSTEN Äußerung nimmt einer
+    /// noch ladenden Antwort den Platz genauso weg.
+    private func yieldToAnswer() async {
+        let deadline = Clock.now() + Self.answerPrecedenceLimitSeconds
+        while currentAnswerID != nil,
+              !currentAnswerProducedToken,
+              Clock.now() < deadline {
+            do {
+                try await Task.sleep(for: .milliseconds(25))
+            } catch {
+                return   // abgebrochen – die Wächter des Aufrufers greifen
+            }
+        }
     }
 
     // MARK: - Question detection
@@ -322,10 +469,11 @@ public actor AssistantPipeline {
                 allowsHeuristicFallback: false
             )
 
-        case .waiting:
+        case .waiting(let assessed):
             // Für sich genommen trägt der Text keine Antwort – Festhalten
             // kostet also nichts, was schon beantwortbar wäre.
             Log.pipeline.info("Fragment held, waiting for its continuation")
+            scheduleFragmentReassessment(for: utterance, text: assessed)
             return
 
         case .question(let assessed, let question, let confidence):
@@ -374,6 +522,101 @@ public actor AssistantPipeline {
         }
     }
 
+    // MARK: - Festgehaltene Bruchstücke wieder aufnehmen
+
+    /// Zeitgeber je Quelle, der ein festgehaltenes Bruchstück wieder aufnimmt.
+    private var fragmentReassessTasks: [AudioSourceKind: Task<Void, Never>] = [:]
+
+    /// Nur für Tests: verkürzt die Frist unten. Ein Test, der sie abwartet,
+    /// müsste neun Sekunden schlafen, und eine Suite mit neun Sekunden
+    /// Schlafzeit wird nicht gepflegt.
+    private var fragmentReassessDelayOverride: Double?
+
+    func setFragmentReassessDelayForTesting(_ seconds: Double) {
+        fragmentReassessDelayOverride = seconds
+    }
+
+    /// Die Frist, nach der ein Bruchstück ohne Fortsetzung noch einmal
+    /// bewertet wird.
+    ///
+    /// Eine EIGENE Frist, keine der gemessenen aus `UtteranceStitcher`: die
+    /// Plateaus dort (1,4–3,0 s akustische Lücke, 0,5–1,2 s Satzende) sind an
+    /// `Benchmarks/satzzusammenfuehrung.json` gemessen und werden von
+    /// `StitchBenchmarkTests.windowSweep` bewacht; sie zu verschieben, um hier
+    /// einen Zeitgeber zu bekommen, wäre eine Messung gegen eine andere
+    /// getauscht. Abgeleitet wird sie stattdessen aus `maximumHoldSeconds`:
+    /// eine Sekunde NACH dem Ablauf des Halts. Vorher wäre es falsch – bis
+    /// dahin gilt eine ankommende Äußerung noch als Fortsetzung, und die
+    /// Wiederaufnahme würde ihr das Bruchstück wegnehmen.
+    private var fragmentReassessDelay: Double {
+        fragmentReassessDelayOverride ?? (stitcher.options.maximumHoldSeconds + 1)
+    }
+
+    /// Ein festgehaltenes Bruchstück wurde bisher nie wieder angesehen, wenn
+    /// keine weitere Äußerung nachkam – im Betriebsprotokoll vier Vorkommen,
+    /// also vier Äußerungen, die unbemerkt verschwanden. Der Zeitgeber holt
+    /// sie zurück.
+    private func scheduleFragmentReassessment(for utterance: Utterance, text: String) {
+        let source = utterance.source
+        fragmentReassessTasks[source]?.cancel()
+        let expectedGeneration = generation
+        let delay = fragmentReassessDelay
+        fragmentReassessTasks[source] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            await self?.reassessHeldFragment(
+                utterance,
+                text: text,
+                generation: expectedGeneration
+            )
+        }
+    }
+
+    /// Letzte Bewertung eines Bruchstücks, dessen Fortsetzung nie kam.
+    ///
+    /// Die Heuristik kann hier nichts Neues beitragen – sie hat denselben Text
+    /// schon als abgerissen beurteilt und würde es wieder tun. Das Modell kann
+    /// es: es liest den Verlauf und schreibt die Auslassung zu einer Frage aus,
+    /// die für sich steht. Dieser Aufruf fällt frühestens neun Sekunden nach
+    /// der Äußerung an, also in der Regel in eine Ruhephase – er konkurriert
+    /// damit nicht mit einer laufenden Antwort um den einen Platz. Bleibt das
+    /// Urteil beim Abbruch, wird der Halt aufgelöst statt bis zum
+    /// Sitzungsende zu bleiben.
+    private func reassessHeldFragment(
+        _ utterance: Utterance,
+        text: String,
+        generation expectedGeneration: UInt64
+    ) async {
+        fragmentReassessTasks[utterance.source] = nil
+        guard expectedGeneration == generation,
+              // Eine Fortsetzung hätte den Halt ersetzt oder abgeräumt.
+              stitcher.pendingText(for: utterance.source) == text,
+              settings.autoAnswerEnabled else { return }
+
+        guard !settings.fastModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            stitcher.forget(utteranceID: utterance.id)
+            Log.pipeline.info("Held fragment dropped: no classifier available")
+            return
+        }
+
+        let classificationTicket = classificationSequence.register()
+        let verdict = await runClassifier(text, currentUtteranceID: utterance.id)
+        guard expectedGeneration == generation else { return }
+        stitcher.forget(utteranceID: utterance.id)
+
+        guard case .question(let standalone) = verdict else {
+            Log.pipeline.info("Held fragment dropped after reassessment")
+            return
+        }
+        let question = standalone.isEmpty ? text : standalone
+        guard !isDuplicateQuestion(question, now: Clock.now()) else { return }
+        commitAutomaticAnswer(
+            question: question,
+            utterance: utterance,
+            classificationTicket: classificationTicket
+        )
+    }
+
     /// Normalized-word-set similarity against recently answered questions.
     private func isDuplicateQuestion(_ text: String, now: Double) -> Bool {
         let words = Self.questionFingerprint(text)
@@ -411,9 +654,16 @@ public actor AssistantPipeline {
         let classificationGeneration = generation
         let task = Task { [weak self] in
             guard let self else { return }
-            let verdict = await self.runClassifier(
+            // Nachrang gegenüber der Antwort, die gerade erst gestartet ist.
+            // Dass die Gegenprüfung in der Messung erst nach der Antwort dran
+            // war (erstes Token nach 3935/3734/3896 ms gegen 3,0–3,3 s
+            // Antwortdauer), war Glück der Task-Reihenfolge und keine
+            // Zusage. Jetzt ist es eine.
+            await self.yieldToAnswer()
+            guard !Task.isCancelled else { return }
+            let verdict = await self.verifiedVeto(
                 assessedText,
-                currentUtteranceID: utterance.id
+                utteranceID: utterance.id
             )
             defer { Task { await self.forgetClassification(utterance.id) } }
             guard !Task.isCancelled else { return }
@@ -425,6 +675,48 @@ public actor AssistantPipeline {
             )
         }
         classifyTasks[utterance.id] = task
+    }
+
+    /// Das Veto des Sofort-Pfads: zuerst schlank, und ein Veto nur mit
+    /// Gegenzeichnung durch den vollen Prompt.
+    ///
+    /// Warum zweistufig und nicht einfach schlank: gemessen über die 94
+    /// Beispiele der Sofort-Stufe beider Datensätze (ein Lauf je Prompt,
+    /// `Benchmarks/veto_sofortstufe_report.txt`) verwirft der schlanke Prompt
+    /// VIER echte Fragen, der volle keine – „Wieso nicht?", „How come?",
+    /// „Wozu das Ganze?" und eine ausgeschriebene Warum-Frage. Das ist der
+    /// teuerste Fehler, den dieser Pfad machen kann: die Antwortkarte stand
+    /// beim Nutzer schon mehrere Sekunden und wird ihm wieder weggenommen.
+    /// Ein erster Versuch mit noch knapperem Prompt lag bei acht von 94; die
+    /// ausdrückliche Regel für alleinstehende Fragewörter hat es halbiert,
+    /// aber nicht beseitigt.
+    ///
+    /// Die Zahlen des Wegs, der jetzt läuft:
+    ///
+    ///     schlank                 504 Prompt-Token,  922 ms Aufrufdauer
+    ///     voll                    782 Prompt-Token, 2200 ms
+    ///     schlank + Gegenprobe                      ~3100 ms, in 4 % der Fälle
+    ///
+    /// Erwartungswert also rund 1,0 s statt 2,2 s auf dem einen Platz, bei
+    /// einer Veto-Güte, die der des vollen Prompts gleicht – ein Veto kommt
+    /// nur noch zustande, wenn der volle Prompt es mitträgt.
+    ///
+    /// Die Umformulierung des vollen Prompts bleibt auf diesem Weg auch dann
+    /// unbenutzt: sie trifft erst nach `clearAnswer` ein, und
+    /// `refineQuestionText` steigt an `currentAnswerID == utteranceID` aus.
+    private func verifiedVeto(
+        _ assessedText: String,
+        utteranceID: UUID
+    ) async -> QuestionClassifier.Verdict? {
+        let lean = await runClassifier(assessedText, currentUtteranceID: utteranceID, stage: .veto)
+        switch lean {
+        case .question, .failed, .none:
+            return lean
+        case .notQuestion, .incomplete:
+            guard !Task.isCancelled else { return nil }
+            Log.pipeline.info("Lean veto wants to discard – asking the full classifier")
+            return await runClassifier(assessedText, currentUtteranceID: utteranceID, stage: .full)
+        }
     }
 
     private func forgetClassification(_ id: UUID) {
@@ -470,7 +762,7 @@ public actor AssistantPipeline {
             let verdict = await self.runClassifier(
                 assessedText,
                 currentUtteranceID: utterance.id,
-                confirmationOnly: confidence == nil
+                stage: confidence == nil ? .confirmation : .full
             ) { isQuestion in
                 fallback?.cancel()
                 guard isQuestion, confidence != nil else { return }
@@ -588,7 +880,7 @@ public actor AssistantPipeline {
     private func runClassifier(
         _ text: String,
         currentUtteranceID: UUID,
-        confirmationOnly: Bool = false,
+        stage: QuestionClassifier.Stage = .full,
         onEarlyDecision: (@Sendable (Bool) -> Void)? = nil
     ) async -> QuestionClassifier.Verdict? {
         let model = settings.fastModel
@@ -611,7 +903,7 @@ public actor AssistantPipeline {
             utterance: text,
             keepAlive: settings.keepAlive,
             numCtx: settings.contextTokens(forModel: model),
-            confirmationOnly: confirmationOnly,
+            stage: stage,
             onEarlyDecision: onEarlyDecision
         )
     }

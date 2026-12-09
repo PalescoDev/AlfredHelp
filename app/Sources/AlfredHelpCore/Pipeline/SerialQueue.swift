@@ -98,6 +98,13 @@ public actor SerialQueue {
         await tail?.value
     }
 
+    /// Ob gerade Arbeit läuft oder noch wartet.
+    ///
+    /// Die Zusammenfassung hängt daran: sie belegt den einen Ollama-Platz
+    /// gemessene 7,8 s und ist nicht unterbrechbar, darf also nur starten,
+    /// wenn ihn sonst niemand braucht.
+    public var isBusy: Bool { !live.isEmpty }
+
     private func forget(_ id: UUID) {
         live.removeValue(forKey: id)
     }
