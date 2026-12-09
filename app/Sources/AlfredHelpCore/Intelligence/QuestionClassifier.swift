@@ -82,6 +82,7 @@ public struct QuestionClassifier: Sendable {
         context: String,
         utterance: String,
         keepAlive: String = "30m",
+        numCtx: Int = AppSettings.helperContextTokens,
         confirmationOnly: Bool = false,
         onEarlyDecision: (@Sendable (Bool) -> Void)? = nil
     ) async -> Verdict? {
@@ -100,7 +101,11 @@ public struct QuestionClassifier: Sendable {
                         utterance: utterance
                     ))
                 ],
-                options: GenerationOptions(temperature: 0, numPredict: 220, numCtx: 4096),
+                // Die Größe kommt vom Aufrufer, nicht aus einer Konstante:
+                // teilt dieses Modell seinen Prozess mit der Antwort, muss
+                // hier dieselbe Zahl stehen, sonst lädt Ollama bei jeder
+                // Frage neu. Siehe `AppSettings.contextTokens(forModel:)`.
+                options: GenerationOptions(temperature: 0, numPredict: 220, numCtx: numCtx),
                 format: Prompts.classifySchema,
                 think: modelSupportsThinking(model) ? false : nil,
                 keepAlive: keepAlive

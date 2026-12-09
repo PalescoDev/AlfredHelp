@@ -548,7 +548,7 @@ Sources/AlfredHelpCore/     Audio, Erkennung, Ollama, Pipeline (Swift 6, ohne UI
   Intelligence/           Prompts, Textwerkzeuge, Gesprächsgedächtnis
   Pipeline/               Orchestrierung, Sitzungssteuerung
 Sources/AlfredHelpApp/      SwiftUI-Oberfläche, Overlay-Panel, Hotkeys
-Tests/                    215 Tests: Segmentierung, Heuristik, JSON, Auswahl,
+Tests/                    242 Tests: Segmentierung, Heuristik, JSON, Auswahl,
                           Antwortstrom, Stille-Gate, Ollama-Protokoll,
                           Satzzusammenführung
 Benchmarks/               Reproduzierbarer Modellvergleich

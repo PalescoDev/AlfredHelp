@@ -126,11 +126,16 @@ public final class OllamaClient: Sendable {
 
     /// Loads a model into memory without generating anything, so the first real
     /// request does not pay the load cost.
-    public func warmUp(model: String, keepAlive: String = "30m") async throws {
+    /// `numCtx` ist hier nicht optional gemeint: ohne Angabe lädt Ollama den
+    /// Prozess mit seinem Standardfenster, und die erste echte Anfrage – die
+    /// eine andere Größe verlangt – verwirft ihn sofort wieder. Das Warm-up
+    /// hätte dann nur Zeit und Speicher gekostet, ohne etwas vorzuwärmen.
+    public func warmUp(model: String, numCtx: Int, keepAlive: String = "30m") async throws {
         let body: [String: Any] = [
             "model": model,
             "messages": [],
             "stream": false,
+            "options": ["num_ctx": numCtx],
             "keep_alive": keepAlive
         ]
         _ = try await post("/api/chat", body: body)

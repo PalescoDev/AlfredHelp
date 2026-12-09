@@ -8,6 +8,7 @@ struct OverlayView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            WindowDragHandle()
             OverlayHeader(model: model)
             Divider().opacity(0.5)
             AdaptiveOverlayContent(model: model)
@@ -43,6 +44,10 @@ struct OverlayView: View {
                     lineWidth: colorSchemeContrast == .increased ? 1.5 : 1
                 )
         )
+        // Ganz oben, damit sie den Klick vor allen Knöpfen bekommt – aber nur
+        // bei gedrückter Befehlstaste. Ohne sie ist diese Fläche für die Maus
+        // nicht vorhanden.
+        .overlay { WindowDragAnywhere() }
         .frame(minWidth: 380, minHeight: 280)
     }
 }
@@ -173,6 +178,9 @@ private struct PaneSection<Content: View>: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
             .background(.bar.opacity(0.55))
+            // Die Überschrift einer Spalte trägt nichts Anklickbares – also
+            // darf sie ziehen.
+            .background { WindowDragArea() }
             Divider().opacity(0.35)
             content
         }
@@ -190,6 +198,9 @@ private struct OverlayHeader: View {
             controls(showTechnicalStatus: geometry.size.width >= 820)
         }
         .frame(height: 42)
+        // Hinter den Bedienelementen, nicht davor: ein Klick auf einen Knopf
+        // bleibt ein Knopfdruck, jede freie Stelle der Kopfzeile zieht.
+        .background { WindowDragArea() }
         .confirmationDialog(
             "Gespräch wirklich zurücksetzen?",
             isPresented: $confirmsReset

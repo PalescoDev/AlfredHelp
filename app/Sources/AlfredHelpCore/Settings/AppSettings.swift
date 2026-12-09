@@ -53,6 +53,41 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var contextTokens: Int = 8192
     public var maxAnswerTokens: Int = 320
 
+    /// Die Kontextgröße, mit der ein Modell angefordert werden muss – für
+    /// einen Modellnamen genau eine.
+    ///
+    /// Ollama hält je geladenem Modellprozess genau eine Kontextgröße. Wird
+    /// dieselbe Modellbezeichnung einmal mit 4096 und einmal mit 8192
+    /// angefordert, verwirft Ollama den geladenen Prozess bei jedem Wechsel
+    /// und lädt neu – `keep_alive` hilft dagegen nicht. Gemessen wurden so
+    /// zehn Ladevorgänge in sieben Minuten, und die Zeit bis zum ersten Wort
+    /// stieg auf 4,8–5,6 s, während dasselbe Modell von Hand in 1,2 s
+    /// klassifiziert.
+    ///
+    /// Das fällt nur auf, wenn ein Modell mehrere Rollen übernimmt – also
+    /// sobald bloß ein Modell installiert ist. Genau diese Aufstellung
+    /// erzeugt `ModelCatalog.helperModel`, wenn kein kleineres Modell
+    /// daneben liegt.
+    ///
+    /// Dient das Modell der Antwort, gilt die große Größe für alle seine
+    /// Rollen. Das Fenster kleiner zu machen, um Arbeitsspeicher zu sparen,
+    /// wurde in diesem Projekt schon gemessen und verworfen: die Abdeckung
+    /// blieb gleich, das erste Token kam später und der Durchsatz fiel.
+    public func contextTokens(forModel model: String) -> Int {
+        let name = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return contextTokens }
+        if name == qualityModel.trimmingCharacters(in: .whitespacesAndNewlines) {
+            return contextTokens
+        }
+        // Ein eigenes, kleineres Hilfsmodell behält sein knapperes Fenster:
+        // es teilt den Prozess mit niemandem.
+        return min(contextTokens, Self.helperContextTokens)
+    }
+
+    /// Fenster für ein eigenständiges Hilfsmodell. Übersetzung und
+    /// Frageerkennung brauchen nicht mehr.
+    public static let helperContextTokens = 4096
+
     // MARK: Behaviour
     public var translationEnabled: Bool = true
     public var autoAnswerEnabled: Bool = true

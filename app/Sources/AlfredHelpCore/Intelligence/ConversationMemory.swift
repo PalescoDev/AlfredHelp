@@ -201,6 +201,7 @@ public actor ConversationMemory {
     /// Kicks off a background summarisation when enough new material piled up.
     public func summarizeIfNeeded(
         model: String,
+        numCtx: Int = 8192,
         every interval: Int,
         keepVerbatim: Int,
         onUpdate: @escaping @Sendable (MemorySnapshot) -> Void
@@ -232,10 +233,14 @@ public actor ConversationMemory {
                         .system(Prompts.summarySystem),
                         .user(Prompts.summaryUser(previous: previous, transcript: transcript))
                     ],
+                    // Durchgereicht statt festgeschrieben: die Zusammenfassung
+                    // läuft auf demselben Modell wie die Antwort, und zwei
+                    // Kontextgrößen auf einem Modell kosten bei Ollama ein
+                    // vollständiges Neuladen.
                     options: GenerationOptions(
                         temperature: 0.1,
                         numPredict: 600,
-                        numCtx: 8192
+                        numCtx: numCtx
                     ),
                     format: Prompts.summarySchema,
                     think: modelSupportsThinking(model) ? false : nil

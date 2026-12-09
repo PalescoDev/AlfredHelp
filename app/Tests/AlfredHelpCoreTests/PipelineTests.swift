@@ -355,7 +355,18 @@ struct AnswerPipelineBehaviorTests {
 
     @Test("Kontextualisierte Frage ersetzt den laufenden Ollama-Prompt")
     func refinedQuestionReachesAnswerPrompt() async {
-        PipelineBehaviorTransport.configure(.hold)
+        // Ein Token, dann hält die Verbindung. Das Token ist die Bedingung
+        // für den Austausch: solange der laufende Aufruf stumm ist, wartet
+        // er darauf, dass Ollama das Modell lädt, und ein Abbruch würde
+        // diesen Ladevorgang wegwerfen. Dass bis dahin NICHT abgerissen
+        // wird, hält „Umformulierung reißt einen noch stummen Antwortaufruf
+        // nicht ab" in AutoAnswerRegressionTests fest – hier geht es um die
+        // andere Hälfte des Vertrags: dass die umformulierte Frage
+        // anschließend wirklich bei Ollama landet und nicht bloß auf der
+        // Karte steht.
+        PipelineBehaviorTransport.configure(.trickleThenHold(
+            #"{"message":{"content":"Etwa"},"done":false}"#
+        ))
         defer { PipelineBehaviorTransport.reset() }
         let pipeline = AssistantPipeline(client: client(), settings: settings(autoAnswer: false))
         let original = utterance("Und wie lange dauert das?")
@@ -402,7 +413,19 @@ struct AnswerPipelineBehaviorTests {
 /// stream deliberately remains open until cancellation, making the refinement
 /// race deterministic without sleeping inside production code.
 final class PipelineBehaviorTransport: URLProtocol, @unchecked Sendable {
-    enum Mode { case failure, hold, reply(String) }
+    enum Mode {
+        case failure
+        case hold
+        case reply(String)
+        /// Liefert ein Stück und hält die Verbindung danach offen.
+        ///
+        /// Dafür gibt es diesen Modus: Ein Antwortaufruf, der noch kein Token
+        /// geliefert hat, wartet in der Regel darauf, dass Ollama das Modell
+        /// lädt – ihn abzureißen verwirft den Ladevorgang. Die Pipeline hält
+        /// eine Umformulierung deshalb zurück, bis das erste Token da ist.
+        /// Wer den Austausch prüfen will, muss dieses Token also liefern.
+        case trickleThenHold(String)
+    }
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var mode: Mode = .failure
@@ -436,7 +459,7 @@ final class PipelineBehaviorTransport: URLProtocol, @unchecked Sendable {
         let status: Int
         switch current {
         case .failure: status = 500
-        case .hold, .reply: status = 200
+        case .hold, .reply, .trickleThenHold: status = 200
         }
         let response = HTTPURLResponse(
             url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
@@ -452,6 +475,8 @@ final class PipelineBehaviorTransport: URLProtocol, @unchecked Sendable {
             client?.urlProtocolDidFinishLoading(self)
         case .hold:
             break
+        case .trickleThenHold(let chunk):
+            client?.urlProtocol(self, didLoad: Data((chunk + "\n").utf8))
         }
     }
 

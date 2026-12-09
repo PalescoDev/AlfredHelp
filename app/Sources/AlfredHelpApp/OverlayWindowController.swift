@@ -14,6 +14,10 @@ final class OverlayWindowController: NSObject {
     private let panel: OverlayPanel
     private let model: AppModel
     private static let frameKey = "io.github.fvulcan.alfredhelp.overlay.frame"
+    /// Erst wahr, wenn die Einrichtung durch ist. Ohne das würde schon das
+    /// Setzen der Startlage als Nutzeränderung gespeichert – und der erste
+    /// Start überschriebe eine Lage, die der Nutzer vorher gewählt hatte.
+    private var tracksFrameChanges = false
 
     init(model: AppModel) {
         self.model = model
@@ -65,6 +69,13 @@ final class OverlayWindowController: NSObject {
             positionAtBottomRight()
         }
         applyPreferences()
+
+        // Eine verschobene Lage muss den Programmstart überleben, auch wenn
+        // niemand das Overlay vorher ausblendet. Vorher stand `saveFrame()`
+        // allein in `hide()`: wer das Fenster zog und dann die App beendete,
+        // fand es beim nächsten Start wieder unten rechts.
+        panel.delegate = self
+        tracksFrameChanges = true
     }
 
     func show() {
@@ -145,5 +156,20 @@ final class OverlayWindowController: NSObject {
 
     private func saveFrame() {
         UserDefaults.standard.set(NSStringFromRect(panel.frame), forKey: Self.frameKey)
+    }
+}
+
+// MARK: - Lage merken
+
+extension OverlayWindowController: NSWindowDelegate {
+
+    func windowDidMove(_ notification: Notification) {
+        guard tracksFrameChanges else { return }
+        saveFrame()
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        guard tracksFrameChanges else { return }
+        saveFrame()
     }
 }

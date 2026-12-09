@@ -50,6 +50,14 @@ public actor AssistantPipeline {
         let contextUtteranceIDs: Set<UUID>
     }
     private var activeAnswer: ActiveAnswer?
+    /// Ob der laufende Antwortaufruf schon ein Token geliefert hat. Ein Token
+    /// ist der Beweis, dass das Modell geladen ist – und erst dann darf man
+    /// den Aufruf abreißen, ohne einen Ladevorgang wegzuwerfen.
+    private var currentAnswerProducedToken = false
+    /// Eine Umformulierung, die wartet, bis der laufende Aufruf sein erstes
+    /// Token hat. Sie zu verwerfen wäre falsch: die Antwort stünde dann zur
+    /// alten Formulierung.
+    private var pendingRefinement: (id: UUID, question: String)?
 
     public init(client: OllamaClient, settings: AppSettings) {
         self.client = client
@@ -71,6 +79,8 @@ public actor AssistantPipeline {
         answerTask = nil
         currentAnswerID = nil
         activeAnswer = nil
+        currentAnswerProducedToken = false
+        pendingRefinement = nil
         for task in classifyTasks.values { task.cancel() }
         classifyTasks.removeAll()
         classificationSequence = QuestionClassifier.Sequence()
@@ -109,7 +119,11 @@ public actor AssistantPipeline {
         }
         for model in models {
             do {
-                try await client.warmUp(model: model, keepAlive: settings.keepAlive)
+                try await client.warmUp(
+                    model: model,
+                    numCtx: settings.contextTokens(forModel: model),
+                    keepAlive: settings.keepAlive
+                )
             } catch is CancellationError {
                 return
             } catch {
@@ -151,6 +165,7 @@ public actor AssistantPipeline {
 
         await memory.summarizeIfNeeded(
             model: summaryModel,
+            numCtx: settings.contextTokens(forModel: summaryModel),
             every: settings.summarizeEveryUtterances,
             keepVerbatim: settings.verbatimTurns
         ) { [weak self] snapshot in
@@ -186,7 +201,9 @@ public actor AssistantPipeline {
         guard !model.isEmpty else { return }
         let languageHint = settings.conversationLanguageName
         let keepAlive = settings.keepAlive
-        let contextTokens = settings.contextTokens
+        // Die Größe des Modells, das übersetzt – nicht der Antwort. Sind
+        // beide dasselbe Modell, ist es dieselbe Zahl, und genau darum geht es.
+        let contextTokens = settings.contextTokens(forModel: model)
         let scheduledGeneration = generation
 
         // Register the work before `ingest` returns. A detached intermediary
@@ -234,7 +251,7 @@ public actor AssistantPipeline {
                 options: GenerationOptions(
                     temperature: 0.1,
                     numPredict: 320,
-                    numCtx: min(contextTokens, 4096)
+                    numCtx: contextTokens
                 ),
                 think: modelSupportsThinking(model) ? false : nil,
                 keepAlive: keepAlive
@@ -593,6 +610,7 @@ public actor AssistantPipeline {
             context: context,
             utterance: text,
             keepAlive: settings.keepAlive,
+            numCtx: settings.contextTokens(forModel: model),
             confirmationOnly: confirmationOnly,
             onEarlyDecision: onEarlyDecision
         )
@@ -604,6 +622,8 @@ public actor AssistantPipeline {
         answerTask = nil
         currentAnswerID = nil
         activeAnswer = nil
+        currentAnswerProducedToken = false
+        pendingRefinement = nil
         // Eine verworfene Antwort läuft nie durch `clearAnswer`; ohne diese
         // Zeile bliebe ihre umformulierte Frage bis zum Programmende liegen.
         refinedQuestions.removeValue(forKey: utteranceID)
@@ -625,8 +645,38 @@ public actor AssistantPipeline {
         // before `eigenstaendig` has finished streaming. Once that rewrite is
         // available, replace the speculative request instead of updating only
         // the card while Ollama continues answering the stale wording.
+        //
+        // Nur nicht, solange der laufende Aufruf noch stumm ist: dann wartet
+        // er in der Regel darauf, dass Ollama das Modell lädt. Ein Abbruch in
+        // diesem Moment verwirft den Ladevorgang vollständig – gemessen
+        // „client connection closed before llama-server finished loading",
+        // HTTP 499 – und der Neustart bezahlt ihn ein zweites Mal. Die
+        // Umformulierung wird deshalb zurückgehalten und greift, sobald das
+        // erste Token beweist, dass das Modell steht.
+        guard currentAnswerProducedToken else {
+            pendingRefinement = (id: utteranceID, question: question)
+            return
+        }
         answerTask?.cancel()
         launchAnswer(activeAnswer)
+    }
+
+    /// Setzt eine zurückgehaltene Umformulierung um, sobald das Modell
+    /// nachweislich liefert. Gibt zurück, ob der laufende Aufruf sich damit
+    /// beenden soll.
+    private func applyPendingRefinementIfNeeded(for cardID: UUID) -> Bool {
+        guard let pending = pendingRefinement,
+              pending.id == cardID,
+              currentAnswerID == cardID,
+              let activeAnswer
+        else { return false }
+        pendingRefinement = nil
+        // Kein `cancel()` auf die eigene Aufgabe: der Aufrufer verlässt den
+        // Datenstrom unmittelbar, und `launchAnswer` setzt `answerTask` auf
+        // den neuen Lauf. Das Modell ist jetzt geladen, der Abbruch kostet
+        // also nur die halbe Antwort, die ohnehin ersetzt wird.
+        launchAnswer(activeAnswer)
+        return true
     }
 
     private var refinedQuestions: [UUID: String] = [:]
@@ -778,6 +828,8 @@ public actor AssistantPipeline {
     }
 
     private func launchAnswer(_ active: ActiveAnswer) {
+        // Jeder neue Lauf fängt stumm an.
+        currentAnswerProducedToken = false
         answerTask = Task { [weak self] in
             guard let self else { return }
             await self.runAnswer(
@@ -843,6 +895,13 @@ public actor AssistantPipeline {
                 keepAlive: settings.keepAlive
             ) {
                 if Task.isCancelled { return }
+                // Das erste Token ist der Beweis, dass Ollama das Modell
+                // geladen hat. Erst ab hier darf eine zurückgehaltene
+                // Umformulierung neu ansetzen.
+                if !chunk.text.isEmpty, !currentAnswerProducedToken, currentAnswerID == card.id {
+                    currentAnswerProducedToken = true
+                    if applyPendingRefinementIfNeeded(for: card.id) { return }
+                }
                 guard !chunk.text.isEmpty || chunk.isDone else { continue }
                 stream.append(chunk.text)
                 // Nicht bei jedem Token melden. Jedes `emit` löst in der
@@ -928,7 +987,9 @@ public actor AssistantPipeline {
             currentAnswerID = nil
             answerTask = nil
             activeAnswer = nil
+            currentAnswerProducedToken = false
         }
+        if pendingRefinement?.id == id { pendingRefinement = nil }
         refinedQuestions.removeValue(forKey: id)
         classifyTasks.removeValue(forKey: id)
     }
