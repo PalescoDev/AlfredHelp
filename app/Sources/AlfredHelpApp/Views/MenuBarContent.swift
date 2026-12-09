@@ -21,7 +21,10 @@ struct MenuBarContent: View {
             }
             .keyboardShortcut("o", modifiers: [.option, .command])
 
-            Button("Jetzt antworten") { model.answerNow() }
+            // Derselbe Wortlaut wie im leeren Antwortbereich. Eine Sache, ein
+            // Name: „Jetzt antworten" und „Letzte Äußerung beantworten" waren
+            // dasselbe und sahen aus wie zweierlei.
+            Button("Letzte Äußerung beantworten") { model.answerNow() }
                 .keyboardShortcut("a", modifiers: [.option, .command])
                 .disabled(!model.canAnswerNow)
 
@@ -64,8 +67,13 @@ struct MenuBarContent: View {
                 Button("Weitere laden …") { openSettings.bringToFront() }
             }
 
+            // Die drei Schalter, die man mitten im Gespräch umlegt. Sie stehen
+            // nur hier: die Menüleiste ist ohne Mausweg erreichbar und verdeckt
+            // die Besprechung nicht. Was man einmal einstellt, steht in den
+            // Einstellungen.
             Toggle("Automatisch antworten", isOn: $model.settings.autoAnswerEnabled)
             Toggle("Ins Deutsche übersetzen", isOn: $model.settings.translationEnabled)
+            Toggle("Originaltext anzeigen", isOn: $model.settings.showOriginalText)
 
             Divider()
 
@@ -76,11 +84,22 @@ struct MenuBarContent: View {
 
             Divider()
 
-            Button("Gespräch zurücksetzen", action: model.clearConversation)
+            // Zurücksetzen löscht Transkript, Antworten und Gedächtnis. Als
+            // schlichter Menüpunkt lag es einen Fehlklick entfernt; der
+            // Rückfragedialog des Overlays ist mit dem Überlaufmenü entfallen.
+            // Ein Untermenü ist die Rückfrage, die ohne Fenster auskommt – und
+            // ohne die App mitten im Gespräch nach vorn zu holen.
+            Menu("Gespräch zurücksetzen") {
+                Button("Wirklich zurücksetzen", action: model.clearConversation)
+            }
+            .disabled(model.rows.isEmpty && model.answers.isEmpty)
+
             Button("Protokoll kopieren") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(model.transcriptMarkdown(), forType: .string)
             }
+            .disabled(model.rows.isEmpty)
+
             Button("Einstellungen …") { openSettings.bringToFront() }
                 .keyboardShortcut(",", modifiers: .command)
 

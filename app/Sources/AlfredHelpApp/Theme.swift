@@ -11,14 +11,6 @@ enum Theme {
         case .microphone: return Color(nsColor: .systemPurple)
         }
     }
-
-    static func latencyColor(_ milliseconds: Int) -> Color {
-        switch milliseconds {
-        case ..<1200: return .green
-        case ..<2500: return .yellow
-        default: return .orange
-        }
-    }
 }
 
 /// A small rounded label used for status in the overlay header.

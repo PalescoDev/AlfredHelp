@@ -143,21 +143,29 @@ private struct ModelSettings: View {
             }
 
             Section {
-                DisclosureGroup("Feineinstellungen") {
+                // „Für Fortgeschrittene", nicht „Feineinstellungen": in diese
+                // Werte soll man nicht aus Neugier geraten.
+                DisclosureGroup("Für Fortgeschrittene") {
                     Picker("Kontextfenster", selection: $model.settings.contextTokens) {
                         Text("4 096 Token").tag(4096)
                         Text("8 192 Token").tag(8192)
                         Text("16 384 Token").tag(16384)
                     }
+                    // Dieser Wert ist seit kurzem keine Geschmacksfrage mehr:
+                    // mit ihm lädt Ollama das Modell. Wer ihn mitten in einer
+                    // Sitzung ändert, erzwingt genau das Neuladen, das Tempo
+                    // gekostet hat – gemessen 1 188 ms statt 103 ms bis zum
+                    // ersten Antwortwort.
+                    Text("Ändern lädt das Modell neu: die erste Antwort danach braucht rund eine Sekunde länger. Am besten nicht während eines Gesprächs. Ein kleineres Fenster spart kaum Speicher, kostet aber messbar Tempo – Standard ist bewusst 8 192.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
                     Stepper(
                         "Maximale Antwortlänge: \(model.settings.maxAnswerTokens) Token",
                         value: $model.settings.maxAnswerTokens,
                         in: 120...800,
                         step: 20
                     )
-                    Text("Ein kleineres Kontextfenster spart kaum Speicher, kostet aber messbar Tempo – Standard ist bewusst 8 192.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
             }
         }
@@ -174,7 +182,9 @@ private struct AnswerSettings: View {
     var body: some View {
         Form {
             Section("Verhalten") {
-                Toggle("Fragen automatisch beantworten", isOn: $model.settings.autoAnswerEnabled)
+                // „Automatisch antworten" steht nur in der Menüleiste: es wird
+                // mitten im Gespräch umgelegt. Hier stand derselbe Wert unter
+                // einem zweiten Namen.
                 Toggle("Nur auf Fragen der Gegenseite reagieren", isOn: $model.settings.answerOnlySystemAudio)
                 Picker("Antwortsprache", selection: $model.settings.answerLanguage) {
                     ForEach(Prompts.AnswerLanguage.allCases) { language in
@@ -212,21 +222,35 @@ private struct AnswerSettings: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                Stepper(
-                    "Zusammenfassen alle \(model.settings.summarizeEveryUtterances) Wortmeldungen",
-                    value: $model.settings.summarizeEveryUtterances,
-                    in: 6...40,
-                    step: 2
-                )
-                Stepper(
-                    "Wörtlicher Kontext: \(model.settings.verbatimTurns) Wortmeldungen",
-                    value: $model.settings.verbatimTurns,
-                    in: 4...30,
-                    step: 2
-                )
             }
 
-            Section("Hintergrund") {
+            Section {
+                // Wie viel Gespräch wörtlich mitgeht und wie oft zusammengefasst
+                // wird, kann niemand nach Gefühl beurteilen. Die Werte bleiben,
+                // sie liegen nur nicht länger neben der Auslöseschwelle.
+                DisclosureGroup("Für Fortgeschrittene") {
+                    Stepper(
+                        "Zusammenfassen alle \(model.settings.summarizeEveryUtterances) Wortmeldungen",
+                        value: $model.settings.summarizeEveryUtterances,
+                        in: 6...40,
+                        step: 2
+                    )
+                    Stepper(
+                        "Wörtlicher Kontext: \(model.settings.verbatimTurns) Wortmeldungen",
+                        value: $model.settings.verbatimTurns,
+                        in: 4...30,
+                        step: 2
+                    )
+                    Text("Mehr wörtlicher Kontext hilft bei Rückbezügen („und das dann auch für den zweiten Standort?“), füllt aber das Kontextfenster und kostet Tempo.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            // Hieß „Hintergrund" – derselbe Begriff, den die Antwortkarte für
+            // ihren Aufklapper benutzt. „Über mich" sagt zudem genauer, was
+            // hineingehört.
+            Section("Über mich") {
                 Text("Wird jeder Antwort als Kontext mitgegeben – Rolle, Fachgebiet, Produktnamen, Abkürzungen.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -276,7 +300,8 @@ private struct AppearanceSettings: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                Toggle("Originaltext unter der Übersetzung zeigen", isOn: $model.settings.showOriginalText)
+                // „Originaltext anzeigen" steht nur in der Menüleiste – es wird
+                // im Gespräch umgelegt, nicht einmal eingestellt.
                 Toggle("Overlay beim Start einblenden", isOn: $model.settings.launchOverlayOnStart)
 
                 VStack(alignment: .leading) {
@@ -308,7 +333,7 @@ private struct AppearanceSettings: View {
             Section("Tastenkürzel") {
                 LabeledContent("Mithören an/aus", value: "⌥⌘L")
                 LabeledContent("Overlay ein/aus", value: "⌥⌘O")
-                LabeledContent("Jetzt antworten", value: "⌥⌘A")
+                LabeledContent("Letzte Äußerung beantworten", value: "⌥⌘A")
             }
         }
         .formStyle(.grouped)

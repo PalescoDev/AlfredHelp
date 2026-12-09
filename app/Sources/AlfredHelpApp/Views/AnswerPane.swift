@@ -71,7 +71,7 @@ struct AnswerPane: View {
         VStack(spacing: 10) {
             EmptyHint(icon: emptyIcon, title: emptyTitle, detail: emptyDetail)
             if !model.sessionState.isRunning && !model.sessionState.isStarting {
-                Button("Zuhören starten", action: model.toggleSession)
+                Button("Mithören starten", action: model.toggleSession)
                     .buttonStyle(.borderedProminent)
                     .disabled(model.isBusy)
             } else if !model.ollamaReachable {
@@ -93,7 +93,7 @@ struct AnswerPane: View {
     }
 
     private var emptyTitle: String {
-        if model.sessionState.isStarting { return "Zuhören wird gestartet" }
+        if model.sessionState.isStarting { return "Mithören wird gestartet" }
         if !model.sessionState.isRunning { return "Bereit für das Gespräch" }
         if !model.ollamaReachable { return "Antwortmodell nicht erreichbar" }
         return "Warte auf eine Frage"
@@ -150,11 +150,18 @@ private struct AnswerCardView: View {
                     .foregroundStyle(.primary)
                     .textSelection(.enabled)
                 Spacer(minLength: 4)
-                if let latency = answer.timeToFirstWordMilliseconds {
-                    Text("\(latency) ms")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(Theme.latencyColor(latency))
-                        .help("Vom Satzende bis zum ersten Antwortwort")
+                // Statt einer eigenen Zeile „Unsichere Grundlage" nur ein
+                // Zeichen am Rand: die Einschränkung gehört zur Frage, nicht
+                // zwischen Frage und vorzulesenden Satz. Die Millisekunden
+                // standen hier zuvor an derselben Stelle – eine Zahl, die im
+                // Gespräch niemandes Verhalten ändert.
+                if answer.isComplete, answer.confidence == .low {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.orange)
+                        .padding(.top, 3)
+                        .help("Unsichere Grundlage – für eine sichere Antwort fehlen Angaben aus dem Gespräch oder aus „Über mich“ in den Einstellungen.")
+                        .accessibilityLabel("Unsichere Grundlage")
                 }
             }
 
@@ -177,14 +184,10 @@ private struct AnswerCardView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if answer.isComplete && answer.confidence == .low {
-                Label("Unsichere Grundlage", systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.orange)
-                    .help("Für eine sichere Antwort fehlen Angaben aus dem Gespräch oder Nutzerprofil.")
-            }
-
-            if !answer.details.isEmpty || !answer.missingContext.isEmpty {
+            // Alles, was nicht der vorzulesende Satz ist, liegt hinter einem
+            // Aufklapppfeil – auch der Originalwortlaut der Frage, der zuvor
+            // in der Fußzeile jeder Karte mitlief.
+            if hasBackground {
                 DisclosureGroup(isExpanded: $showsDetails) {
                     VStack(alignment: .leading, spacing: 6) {
                         if !answer.details.isEmpty {
@@ -204,10 +207,17 @@ private struct AnswerCardView: View {
                                     .textSelection(.enabled)
                             }
                         }
+                        if showsOriginal {
+                            Text("Original: \(answer.spoken)")
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     .padding(.top, 4)
                 } label: {
-                    Text(showsDetails ? "Weniger" : "Details & fehlende Angaben")
+                    Text(backgroundLabel)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -229,6 +239,9 @@ private struct AnswerCardView: View {
                 }
             }
 
+            // Nur noch der Kopierknopf. „N Tok/s" und „Original: …" standen
+            // hier; die Geschwindigkeit steht im Selbsttest, der Originaltext
+            // jetzt hinter dem Aufklapppfeil.
             HStack(spacing: 8) {
                 Button {
                     NSPasteboard.general.clearContents()
@@ -246,17 +259,7 @@ private struct AnswerCardView: View {
                 .buttonStyle(.borderless)
                 .disabled(answer.text.isEmpty)
 
-                if let speed = answer.tokensPerSecond, speed > 0 {
-                    Text("\(Int(speed)) Tok/s")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
-                }
                 Spacer()
-                Text("Original: \(answer.spoken)")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
             }
         }
         .padding(10)
@@ -280,6 +283,27 @@ private struct AnswerCardView: View {
         .accessibilityLabel("Antwortvorschlag")
     }
 
+    /// Der Originalwortlaut nur dann, wenn er sich von der angezeigten Frage
+    /// unterscheidet – sonst stand dieselbe Zeile zweimal auf der Karte.
+    private var showsOriginal: Bool {
+        !answer.spoken.isEmpty && answer.spoken != answer.question
+    }
+
+    private var hasBackground: Bool {
+        !answer.details.isEmpty || !answer.missingContext.isEmpty || showsOriginal
+    }
+
+    /// „Hintergrund" allein verschweigt, dass hinter dem Pfeil etwas liegt,
+    /// das der Nutzer selbst beisteuern muss. Deshalb sagt die Beschriftung es,
+    /// wenn Angaben fehlen – in einer Zeile, ohne Zahl und ohne Fachwort.
+    private var backgroundLabel: String {
+        if showsDetails { return "Weniger" }
+        switch answer.missingContext.count {
+        case 0: return "Hintergrund"
+        case 1: return "Hintergrund – eine Angabe fehlt"
+        default: return "Hintergrund – Angaben fehlen"
+        }
+    }
 }
 
 private struct MemoryCard: View {
@@ -322,11 +346,10 @@ private struct MemoryCard: View {
                 if !memory.openPoints.isEmpty {
                     BulletList(title: "Offen", items: memory.openPoints)
                 }
-            } else if !memory.openPoints.isEmpty {
-                Text("\(memory.openPoints.count) offene Punkte")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
             }
+            // Eingeklappt bleibt eine einzige stille Zeile. Die Zählung
+            // „N offene Punkte" stand unter allen Antworten und damit dort,
+            // wo im Gespräch niemand hinsieht – gelesen wird oben.
         }
         .padding(10)
         .cardBackground()

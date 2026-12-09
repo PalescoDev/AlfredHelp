@@ -189,180 +189,135 @@ private struct PaneSection<Content: View>: View {
 
 private struct OverlayHeader: View {
     @Bindable var model: AppModel
-    @Environment(\.openSettings) private var openSettings
-    @State private var confirmsReset = false
-    @State private var copiedTranscript = false
 
     var body: some View {
-        GeometryReader { geometry in
-            controls(showTechnicalStatus: geometry.size.width >= 820)
-        }
-        .frame(height: 42)
-        // Hinter den Bedienelementen, nicht davor: ein Klick auf einen Knopf
-        // bleibt ein Knopfdruck, jede freie Stelle der Kopfzeile zieht.
-        .background { WindowDragArea() }
-        .confirmationDialog(
-            "Gespräch wirklich zurücksetzen?",
-            isPresented: $confirmsReset
-        ) {
-            Button("Gespräch zurücksetzen", role: .destructive, action: model.clearConversation)
-            Button("Abbrechen", role: .cancel) {}
-        } message: {
-            Text("Transkript, Antworten und Gesprächsgedächtnis werden aus der aktuellen Ansicht entfernt.")
-        }
-    }
-
-    private func controls(showTechnicalStatus: Bool) -> some View {
         HStack(spacing: 10) {
             Button {
                 model.toggleSession()
             } label: {
                 Label(
-                    (model.sessionState.isStarting || model.isStartPending)
-                        ? "Abbrechen"
-                        : (model.sessionState.isRunning ? "Stopp" : "Start"),
-                    systemImage: (model.sessionState.isRunning
-                        || model.sessionState.isStarting
-                        || model.isStartPending)
-                        ? "stop.fill" : "play.fill"
+                    isStarting ? "Abbrechen" : (model.sessionState.isRunning ? "Stopp" : "Start"),
+                    systemImage: isActive ? "stop.fill" : "play.fill"
                 )
                 .font(.system(size: 12, weight: .semibold))
             }
             .buttonStyle(.borderedProminent)
-            .tint((model.sessionState.isRunning || model.sessionState.isStarting || model.isStartPending)
-                ? .red : .accentColor)
-            .disabled(model.isBusy && !(model.sessionState.isStarting || model.isStartPending))
+            .tint(isActive ? .red : .accentColor)
+            .disabled(model.isBusy && !isStarting)
+            // Der Knopf gibt keine Breite her. Er ist das Einzige in dieser
+            // Zeile, was man drücken muss; eher soll rechts Platz fehlen als
+            // dass hier „Abbrechen" zu „Abbre…" wird.
+            .fixedSize()
 
-            Pill(tint: sessionTint) {
-                Image(systemName: sessionIcon)
-                Text(sessionLabel)
-            }
-            .accessibilityLabel("Sitzungsstatus: \(sessionLabel)")
-
-            if showTechnicalStatus, model.sessionState.systemAudioActive {
-                Pill(tint: Theme.sourceColor(.system)) {
-                    Image(systemName: "speaker.wave.2.fill")
-                    LevelMeter(level: model.sessionState.systemLevel, tint: Theme.sourceColor(.system))
+            // Genau ein Statusfeld, immer an derselben Stelle: beim Start die
+            // Wartemeldung, danach der Pegel. Die Sitzungspille davor sagte
+            // dasselbe wie der Knopf daneben – „Stopp" und „läuft" zugleich.
+            // Der Pegel beantwortet dagegen die einzige Frage, die mitten im
+            // Gespräch wirklich aufkommt: hört er mich überhaupt?
+            if isStarting {
+                Pill(tint: .orange) {
+                    Image(systemName: "hourglass")
+                    Text("Startet …")
                 }
-                .help("Systemaudio von „\(model.sessionState.tappedDevice)“")
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Systemaudio aktiv")
-                .accessibilityValue("Pegel \(Int(model.sessionState.systemLevel * 100)) Prozent")
-            }
-            if showTechnicalStatus, model.sessionState.microphoneActive {
-                Pill(tint: Theme.sourceColor(.microphone)) {
-                    Image(systemName: "mic.fill")
-                    LevelMeter(level: model.sessionState.microphoneLevel, tint: Theme.sourceColor(.microphone))
-                }
-                .help("Mikrofon")
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Mikrofon aktiv")
-                .accessibilityValue("Pegel \(Int(model.sessionState.microphoneLevel * 100)) Prozent")
-            }
-
-            Spacer(minLength: 8)
-
-            if showTechnicalStatus { Watermark() }
-
-            if showTechnicalStatus, let latency = model.medianAnswerLatency {
-                Pill(tint: Theme.latencyColor(latency)) {
-                    Image(systemName: "bolt.fill")
-                    Text("\(latency) ms")
-                }
-                .help("Median: gesprochenes Satzende bis erstes Antwortwort")
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Median-Antwortlatenz")
-                .accessibilityValue("\(latency) Millisekunden")
-            }
-
-            if showTechnicalStatus {
-                Pill(tint: model.ollamaReachable ? .secondary : .orange) {
-                    Image(systemName: model.ollamaReachable ? "cpu" : "exclamationmark.triangle.fill")
-                    Text(model.settings.qualityModel.isEmpty ? "kein Modell" : model.settings.qualityModel)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                .frame(maxWidth: 150)
-                .help("Antwortmodell – läuft lokal über Ollama")
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Antwortmodell")
-                .accessibilityValue(model.settings.qualityModel.isEmpty
-                                    ? "Kein Modell ausgewählt"
-                                    : model.settings.qualityModel)
-            }
-
-            Button {
-                model.answerNow()
-            } label: {
-                Image(systemName: "sparkles")
-            }
-            .buttonStyle(.borderless)
-            // Derselbe Zustand wie der gleichnamige Menüpunkt. Dass beide
-            // dasselbe auslösen, aber unterschiedlich aussahen, war für den
-            // Nutzer nicht zu erklären.
-            .disabled(!model.canAnswerNow)
-            .help(answerButtonHelp)
-            .accessibilityLabel("Antwort zur letzten Äußerung erzeugen")
-
-            Menu {
-                Button("Gespräch zurücksetzen") { confirmsReset = true }
-                    .disabled(model.rows.isEmpty && model.answers.isEmpty)
-                Button(copiedTranscript ? "Protokoll kopiert" : "Protokoll kopieren") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(model.transcriptMarkdown(), forType: .string)
-                    copiedTranscript = true
-                    Task {
-                        try? await Task.sleep(for: .seconds(1.5))
-                        copiedTranscript = false
+                .accessibilityLabel("Sitzungsstatus")
+                .accessibilityValue("Startet")
+            } else if hasLevels {
+                // Früher erst ab 820 pt Breite – also gerade im schmalen
+                // Seitenstreifen nicht zu sehen, wo er am meisten zählt.
+                //
+                // Die Pille hat absichtlich keine Obergrenze, weil sie bei der
+                // engsten erlaubten Breite nachgerechnet passt. Gemessen (SF
+                // Pro, 11 pt medium bzw. 12 pt semibold):
+                //   Rand der Kopfzeile            12 + 12   =  24 pt
+                //   Knopf „Stopp"   13,0 + 8 + 35,1 + 2×14  ≈  86 pt
+                //   Abstand Knopf → Pille                   =  10 pt
+                //   Pille, beide Quellen:
+                //     Rand 8 + 8                            =  16 pt
+                //     Lautsprecher 16,0 + Balken 46         =  62 pt
+                //     Mikrofon     12,0 + Balken 46         =  58 pt
+                //     3 Abstände × 5                        =  15 pt
+                //                                      Pille = 151 pt
+                //                                      Summe = 271 pt
+                // `panel.minSize` ist 380 pt breit (OverlayWindowController)
+                // und AppKit lässt nichts darunter zu – es bleiben über 100 pt
+                // Luft, die der Spacer schluckt. Die Symbole müssen also nicht
+                // weichen. Eine `maxWidth` wäre hier sogar schädlich: die
+                // Balken haben eine feste Breite, zu wenig Platz würde sie
+                // abschneiden statt stauchen. Darum `fixedSize`: die Pille
+                // behält ihre 151 pt oder gar keine.
+                Pill(tint: .secondary) {
+                    if model.sessionState.systemAudioActive {
+                        Image(systemName: "speaker.wave.2.fill")
+                            .foregroundStyle(Theme.sourceColor(.system))
+                        LevelMeter(level: model.sessionState.systemLevel,
+                                   tint: Theme.sourceColor(.system), width: 46)
+                    }
+                    if model.sessionState.microphoneActive {
+                        Image(systemName: "mic.fill")
+                            .foregroundStyle(Theme.sourceColor(.microphone))
+                        LevelMeter(level: model.sessionState.microphoneLevel,
+                                   tint: Theme.sourceColor(.microphone), width: 46)
                     }
                 }
-                .disabled(model.rows.isEmpty)
-                Divider()
-                Toggle("Originaltext anzeigen", isOn: $model.settings.showOriginalText)
-                Toggle("Vor Bildschirmfreigabe verbergen", isOn: Binding(
-                    get: { model.settings.overlayHiddenFromScreenSharing },
-                    set: { model.settings.overlayHiddenFromScreenSharing = $0; model.applyOverlayPreferences() }
-                ))
-                Divider()
-                Button("Einstellungen …") { openSettings.bringToFront() }
-                Button("Overlay ausblenden") { model.hideOverlay() }
-            } label: {
-                Image(systemName: "ellipsis.circle")
+                .fixedSize()
+                .help(levelHelp)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Eingangspegel")
+                .accessibilityValue(levelValue)
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .accessibilityLabel("Weitere Aktionen")
+
+            // Alles übrige ist aus der Kopfzeile verschwunden und hat genau
+            // einen Ort: Antwortlatenz in der Menüleiste, Modellname in
+            // Menüleiste und Einstellungen, das Wasserzeichen in
+            // Einstellungen › Datenschutz. „Letzte Äußerung beantworten",
+            // Zurücksetzen, Protokoll kopieren, Overlay ausblenden und
+            // Einstellungen liegen in der Menüleiste; ein nicht erreichbares
+            // Antwortmodell meldet die Hinweiszeile am unteren Rand samt
+            // Knopf „Erneut verbinden". Die gewonnene Fläche gehört dem
+            // Ziehen – die Kopfzeile ist jetzt fast vollständig Griff.
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
+        .frame(height: 42)
+        // Hinter den Bedienelementen, nicht davor: ein Klick auf einen Knopf
+        // bleibt ein Knopfdruck, jede freie Stelle der Kopfzeile zieht.
+        .background { WindowDragArea() }
     }
 
-    private var sessionLabel: String {
-        if model.sessionState.isStarting { return "Startet …" }
-        if model.sessionState.isRunning { return "Hört zu" }
-        return "Bereit"
+    private var isStarting: Bool {
+        model.sessionState.isStarting || model.isStartPending
     }
 
-    private var sessionIcon: String {
-        if model.sessionState.isStarting { return "hourglass" }
-        if model.sessionState.isRunning { return "waveform" }
-        return "pause.fill"
+    private var isActive: Bool {
+        model.sessionState.isRunning || isStarting
     }
 
-    private var sessionTint: Color {
-        if model.sessionState.isStarting { return .orange }
-        if model.sessionState.isRunning { return .green }
-        return .secondary
+    private var hasLevels: Bool {
+        model.sessionState.systemAudioActive || model.sessionState.microphoneActive
     }
 
-    private var answerButtonHelp: String {
-        if model.canAnswerNow { return "Antwort zur letzten Äußerung erzeugen (⌥⌘A)" }
-        if !model.pendingAnswerIDs.isEmpty { return "Eine Antwort wird bereits erstellt" }
-        if !model.sessionState.isRunning { return "Zuhören starten (⌥⌘L)" }
-        if model.rows.isEmpty { return "Noch keine Äußerung erkannt" }
-        if !model.ollamaReachable { return "Antwortmodell nicht erreichbar" }
-        return "Antwort ist gerade nicht verfügbar"
+    private var levelHelp: String {
+        var parts: [String] = []
+        if model.sessionState.systemAudioActive {
+            parts.append("Systemton von „\(model.sessionState.tappedDevice)“")
+        }
+        if model.sessionState.microphoneActive { parts.append("Mikrofon") }
+        return parts.joined(separator: " · ")
+    }
+
+    /// VoiceOver bekommt beide Pegel in einem Wert – die Pille ist ein
+    /// einziges Element, damit der Fokus nicht durch zwei Balken wandert.
+    private var levelValue: String {
+        var parts: [String] = []
+        if model.sessionState.systemAudioActive {
+            parts.append("Systemton \(Int(model.sessionState.systemLevel * 100)) Prozent")
+        }
+        if model.sessionState.microphoneActive {
+            parts.append("Mikrofon \(Int(model.sessionState.microphoneLevel * 100)) Prozent")
+        }
+        return parts.joined(separator: ", ")
     }
 }
 
