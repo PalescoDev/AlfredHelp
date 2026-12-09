@@ -4,6 +4,18 @@ Dieses Protokoll folgt [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Noch nicht veröffentlicht]
 
+### Behoben
+
+- **Antworten kommen jetzt sofort statt nach fünf Sekunden.** Dient ein Modell mehreren Rollen – der Normalfall, sobald nur ein Modell installiert ist –, forderten Frageerkennung, Übersetzung, Zusammenfassung und Antwort dasselbe Modell mit vier verschiedenen Kontextgrößen an. Ollama hält je Modellprozess genau eine und verwarf den geladenen Prozess bei jedem Wechsel; `keep_alive` hilft dagegen nicht. Gemessen am echten Dienst: **13 Modell-Neustarts bei 19 Anfragen, Antwort bis erstes Wort 1188 ms – danach 0 Neustarts und 103 ms.** Im Betrieb unter Speicherdruck waren es vorher 4791 bis 5604 ms, und die Antwort fiel dort auch ganz aus. Die Kontextgröße kommt jetzt aus einer Stelle, `AppSettings.contextTokens(forModel:)`. Bei zwei verschiedenen Modellen ändert sich nichts: das Hilfsmodell behält sein knapperes Fenster, weil es seinen Prozess mit niemandem teilt.
+- **Das Aufwärmen wärmte nichts auf.** `OllamaClient.warmUp` sendete keine `options` und lud das Modell mit Ollamas Standardfenster – die erste echte Anfrage verwarf es sofort wieder. Es sendet jetzt dieselbe Kontextgröße mit, die danach verlangt wird.
+- **Eine umformulierte Frage reißt keinen Ladevorgang mehr ab.** Löste die Frageerkennung eine Rückfrage auf, wurde der laufende Antwortaufruf abgebrochen und neu gestellt. Bei kaltem Modell verwirft das den gesamten Ladevorgang – im Protokoll `client connection closed before llama-server finished loading`, HTTP 499 – und der Neustart bezahlt ihn ein zweites Mal. Der Austausch wartet jetzt auf das erste Token, denn ein Token beweist, dass das Modell geladen ist. Der alte Aufruf läuft dabei absichtlich nicht weiter: Ollama bedient pro Modell nur einen Platz, die neue Anfrage würde sich dahinter einreihen.
+- **Das Overlay ließ sich nur an einer einzigen Stelle anfassen.** `isMovableByWindowBackground` greift nur, wenn ein Klick bis zum Fensterhintergrund durchkommt; Knöpfe, Statuspillen, Rollbereiche und Textzeilen fingen ihn fast überall ab. Übrig blieb die Lücke neben dem `Spacer` in der Kopfzeile. Neu sind ein sichtbarer Griff am oberen Rand, ziehbare Flächen hinter der Kopfzeile und den Spaltenüberschriften sowie Ziehen an **jeder** Stelle, solange die Befehlstaste gedrückt ist. Knöpfe behalten ihren Klick: die Ziehflächen liegen hinter den Bedienelementen, und die Befehlstasten-Fläche existiert für die Maus nur bei gedrückter Taste.
+- **Eine verschobene Fensterlage überlebt den Programmstart.** `saveFrame()` stand allein in `hide()`. Wer das Fenster zog und die App beendete, fand es beim nächsten Start wieder unten rechts. Verschieben und Größenänderung werden jetzt sofort gemerkt.
+
+### Geändert
+
+- Der Vertrag „Kontextualisierte Frage ersetzt den laufenden Ollama-Prompt" verlangt den Austausch nicht mehr sofort, sondern sobald der laufende Aufruf sein erstes Token geliefert hat. Dass er bis dahin nicht abgerissen wird, hält ein eigener Test fest. Beide Hälften liegen in `AutoAnswerRegressionTests.swift` und `PipelineTests.swift`.
+
 ## [1.0.1] – 2026-11-05
 
 ### Behoben
