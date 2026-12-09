@@ -101,7 +101,7 @@ public enum SystemAudioPermission {
     ///
     /// Gilt nur für die Bildschirmaufnahme. Der Core-Audio-Tap hängt an der
     /// Kategorie *Audioaufnahme*, für die es keine Vorabfrage gibt – dort ist
-    /// der Versuch selbst die einzige Auskunft (siehe `canCapture`).
+    /// der Versuch selbst die einzige Auskunft (siehe `check`).
     public static var isGranted: Bool {
         CGPreflightScreenCaptureAccess()
     }
@@ -146,41 +146,6 @@ public enum SystemAudioPermission {
         // is listed under "Screen & System Audio Recording", not Microphone.
         let anchor = backend == .processTap ? "Privacy_AudioCapture" : "Privacy_ScreenCapture"
         return URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)")!
-    }
-
-    /// Kann die App den Systemton gerade wirklich aufnehmen?
-    ///
-    /// Das ist die einzige Prüfung, die beim Programmstart zählt – und sie
-    /// fragt bewusst **nicht** nach einem Pegel. Ob gerade jemand spricht, hat
-    /// mit der Berechtigung nichts zu tun; wer den Nutzer nur deshalb erneut
-    /// nach einer Freigabe fragt, die längst erteilt ist, nervt ihn bei jedem
-    /// Start.
-    ///
-    /// Prüft stattdessen zwei Dinge, die beide nur bei erteilter Freigabe
-    /// zutreffen: der Stream startet ohne Fehler, und es kommen Puffer an.
-    /// Ohne Freigabe wirft ScreenCaptureKit `-3801`.
-    /// `backend` muss dasselbe sein, das die Sitzung später benutzt. Sonst
-    /// prüft die App eine andere Berechtigung, als sie braucht.
-    public static func canCapture(
-        backend: AppSettings.SystemAudioBackend = .screenCapture,
-        timeout: Double = 3
-    ) async -> Bool {
-        if backend == .screenCapture, !isGranted { return false }
-
-        let capture = backend.makeCapture()
-        do {
-            try capture.start { _ in }
-        } catch {
-            return false
-        }
-        defer { capture.stop() }
-
-        let deadline = Clock.now() + timeout
-        while Clock.now() < deadline {
-            try? await Task.sleep(for: .milliseconds(200))
-            if capture.deliveredFrameCount > 0 { return true }
-        }
-        return false
     }
 
     /// Checks the selected capture path without treating silence as a denied

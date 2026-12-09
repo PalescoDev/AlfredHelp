@@ -1,8 +1,8 @@
 import Foundation
+import os
 import CoreAudio
 import AudioToolbox
 import AVFoundation
-import Accelerate
 
 /// Captures **everything the Mac plays back**, regardless of which application
 /// produced it, using a Core Audio process tap.
@@ -30,6 +30,113 @@ import Accelerate
 /// (re)builds whenever playback is live but capture is not. All of that happens
 /// on a private serial queue — rebuilding aggregate devices from the main thread
 /// deadlocks the HAL.
+/// Die Zähler, die der Audio-Thread fortschreibt.
+///
+/// Eigene Sperre, nicht das `NSLock` der Klasse: dasselbe Lock nehmen
+/// `build()`, `teardown()` und `ensureCapturing()` auf `controlQueue` sowie der
+/// `diagnostics`-Getter aus der Oberfläche, und `NSLock` ist ein
+/// `pthread_mutex` OHNE Prioritätsvererbung. Der SDK-Header zu
+/// `AudioDeviceCreateIOProcIDWithBlock` sagt ausdrücklich: „All IOBlocks are
+/// dispatched **synchronously**." Der Echtzeit-Thread der HAL wartet also, bis
+/// der Block fertig ist; `ioQueue` entschärft das nicht, sie verlagert die
+/// Arbeit nur auf einen Thread ohne Echtzeitpriorität, auf den der
+/// Echtzeitthread blockierend wartet. Jedes Lock ohne Prioritätsvererbung ist
+/// dort eine Prioritätsumkehr in Reichweite.
+///
+/// `OSAllocatedUnfairLock` kennt Prioritätsvererbung, und sie wird nur von
+/// genau diesen drei Zahlen genommen.
+final class TapCounters: Sendable {
+    struct Snapshot: Sendable, Equatable {
+        var callbacks = 0
+        var frames = 0
+        var lastFrameAt: Double = 0
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: Snapshot())
+
+    func noteCallback() {
+        state.withLock { $0.callbacks += 1 }
+    }
+
+    func note(frames count: Int, at timestamp: Double) {
+        state.withLock {
+            $0.frames += count
+            $0.lastFrameAt = timestamp
+        }
+    }
+
+    /// Setzt nur den Zeitstempel. `ensureCapturing()` gibt einem frischen
+    /// Aufbau damit Zeit zum Anlaufen, bevor er als stumm gilt.
+    func touch(at timestamp: Double) {
+        state.withLock { $0.lastFrameAt = timestamp }
+    }
+
+    func reset() {
+        state.withLock { $0 = Snapshot() }
+    }
+
+    var snapshot: Snapshot { state.withLock { $0 } }
+}
+
+/// Alles, was der IO-Block braucht: beim Aufbau festgelegt, danach nur gelesen.
+///
+/// Vorher las der Block Format und Abnehmer bei JEDEM Puffer unter dem `NSLock`
+/// der Klasse (50 Callbacks/s). Jetzt fängt er diese Box ein – so macht es
+/// `SessionCoordinator.bringUp()` beim Erkenner schon – und nimmt von der
+/// Klasse keine Sperre mehr, auch kein `self` mehr.
+///
+/// `@unchecked Sendable` wegen `AVAudioFormat`: nicht als `Sendable` erklärt,
+/// hier aber nach dem Aufbau unveränderlich – dieselbe Zusicherung wie bei
+/// `AudioChunk`.
+final class TapDelivery: @unchecked Sendable {
+    private let format: AVAudioFormat
+    private let callback: @Sendable (AudioChunk) -> Void
+    private let counters: TapCounters
+
+    init(
+        format: AVAudioFormat,
+        counters: TapCounters,
+        callback: @escaping @Sendable (AudioChunk) -> Void
+    ) {
+        self.format = format
+        self.counters = counters
+        self.callback = callback
+    }
+
+    /// Läuft auf dem IO-Block, also faktisch auf dem Echtzeitpfad.
+    ///
+    /// Was hier NICHT aufgelöst ist: `AVAudioPCMBuffer(pcmFormat:frameCapacity:)`
+    /// in `AudioMixdown.mixToMono` legt pro Puffer ein Objekt an, also `malloc`
+    /// (gemessen 2,963 µs für 1024 Rahmen, 3,955 µs für 4800 – der Durchschnitt
+    /// ist harmlos, es fehlt die obere Schranke), und `callback` nimmt
+    /// anschließend über `SourceTranscriber.feed` und
+    /// `SessionCoordinator.noteLevel` weiter Sperren. Das aufzulösen heißt
+    /// Ringpuffer, also Pufferverwaltung, Zeitstempelbildung und
+    /// Überlastbehandlung verschieben – zu viel Risiko für einen Pfad, der auf
+    /// diesem Rechner ohnehin nicht die Vorgabe ist.
+    func handle(
+        _ bufferList: UnsafePointer<AudioBufferList>,
+        timestamp: UnsafePointer<AudioTimeStamp>
+    ) {
+        counters.noteCallback()
+
+        let list = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: bufferList))
+        guard list.count > 0 else { return }
+
+        // Die Zusammenführung steht in `AudioMixdown` – dieselbe Rechnung
+        // benutzt `ScreenCaptureAudio`.
+        guard let output = AudioMixdown.mixToMono(list, into: format) else { return }
+        counters.note(frames: Int(output.frameLength), at: Clock.now())
+
+        let time = AVAudioTime(
+            hostTime: timestamp.pointee.mHostTime,
+            sampleTime: AVAudioFramePosition(timestamp.pointee.mSampleTime),
+            atRate: format.sampleRate
+        )
+        callback(AudioChunk(source: .system, buffer: output, time: time, peak: output.peakAmplitude))
+    }
+}
+
 public final class SystemAudioTap: SystemAudioCapturing, @unchecked Sendable {
 
     public let source: AudioSourceKind = .system
@@ -51,14 +158,32 @@ public final class SystemAudioTap: SystemAudioCapturing, @unchecked Sendable {
     private var watchdog: DispatchSourceTimer?
     private var observedOutputDevice = AudioObjectID(kAudioObjectUnknown)
     private var lastBuildAttempt: Double = 0
-    private var lastFrameAt: Double = 0
     private var buildCount = 0
+    /// Zählt nur echte Aufbaufehler – nicht die bewussten Nichtaufbauten bei
+    /// Stille. Sonst würde aus „niemand spricht" eine abgebrochene Sitzung.
+    private var failedBuildAttempts = 0
+    /// Stand der gelieferten Rahmen beim letzten Aufbau. `lastFrameAt` allein
+    /// taugt nicht als Erfolgsnachweis: `ensureCapturing()` setzt es nach einem
+    /// Aufbau vorsorglich auf jetzt, damit ein frischer Tap Zeit zum Anlaufen
+    /// bekommt.
+    private var framesAtLastBuild = 0
+    /// Letzter abgeschickter Hinweistext, gegen Wiederholungen.
+    private var lastStatusMessage: String?
 
-    private var callbackCount = 0
-    private var deliveredFrames = 0
+    /// Unveränderliche Referenz, damit der IO-Block und der
+    /// `diagnostics`-Getter sie ohne das `NSLock` der Klasse erreichen.
+    private let counters = TapCounters()
 
     /// Called when capture came up or had to be rebuilt. Never on the audio thread.
     public var onStatusChange: (@Sendable (String) -> Void)?
+    /// Der Wiederaufbau ist erschöpft; die Sitzung muss enden.
+    public var onCaptureFailure: (@Sendable (String) -> Void)?
+
+    /// Wie viele Aufbauversuche in Folge scheitern dürfen, bevor aufgegeben
+    /// wird. Mit der Abkühlung von 3 s sind das rund 9 s Versuchen – lang
+    /// genug für ein Gerät, das gerade umgesteckt wird, kurz genug, dass eine
+    /// verweigerte Freigabe nicht in einen Dauerlauf mündet.
+    private static let maximumBuildAttempts = 3
 
     public init() {}
 
@@ -87,18 +212,25 @@ public final class SystemAudioTap: SystemAudioCapturing, @unchecked Sendable {
         public var buildCount: Int
     }
 
-    public var deliveredFrameCount: Int { diagnostics.deliveredFrames }
+    /// Direkt aus den Zählern, nicht über `diagnostics`: dort hängen drei
+    /// HAL-Abfragen dran, und der Freigabe-Wächter braucht nur diese Zahl.
+    public var deliveredFrameCount: Int { counters.snapshot.frames }
+
+    /// Dasselbe, was `ensureCapturing()` als Aufbaubedingung benutzt – und
+    /// damit das Einzige, was „keine Rahmen" hier überhaupt deutbar macht.
+    public var outputIsPlaying: Bool { Self.outputEngineIsRunning() }
 
     public var diagnostics: Diagnostics {
-        let (callbacks, frames, rate, aggregate, builds) = lock.withLock {
-            (callbackCount, deliveredFrames, monoFormat?.sampleRate ?? 0, aggregateID, buildCount)
+        let seen = counters.snapshot
+        let (rate, aggregate, builds) = lock.withLock {
+            (monoFormat?.sampleRate ?? 0, aggregateID, buildCount)
         }
         let channels = aggregate == AudioObjectID(kAudioObjectUnknown)
             ? 0
             : AudioObject.channelCount(aggregate, scope: kAudioObjectPropertyScopeInput)
         return Diagnostics(
-            callbacks: callbacks,
-            deliveredFrames: frames,
+            callbacks: seen.callbacks,
+            deliveredFrames: seen.frames,
             inputChannels: channels,
             sampleRate: rate,
             deviceIsRunning: Self.isRunning(device: aggregate),
@@ -114,12 +246,14 @@ public final class SystemAudioTap: SystemAudioCapturing, @unchecked Sendable {
             if isRunning { return true }
             handler = onChunk
             isRunning = true
-            callbackCount = 0
-            deliveredFrames = 0
             buildCount = 0
+            failedBuildAttempts = 0
+            framesAtLastBuild = 0
+            lastStatusMessage = nil
             return false
         }
         guard !alreadyRunning else { return }
+        counters.reset()
 
         installDefaultDeviceListener()
         controlQueue.async { [weak self] in
@@ -131,14 +265,20 @@ public final class SystemAudioTap: SystemAudioCapturing, @unchecked Sendable {
     }
 
     public func stop() {
-        lock.withLock {
+        let staleWatchdog: DispatchSourceTimer? = lock.withLock {
             isRunning = false
             handler = nil
             defaultDeviceListener = nil
             engineListener = nil
+            let timer = watchdog
+            watchdog = nil
+            return timer
         }
-        watchdog?.cancel()
-        watchdog = nil
+        // `cancel()` bewusst AUSSERHALB der Sperre: der Handler des Zeitgebers
+        // läuft auf `controlQueue` und nimmt dort über `ensureCapturing()`
+        // dasselbe `lock`. Ein Abbruch unter der Sperre könnte genau darauf
+        // treffen.
+        staleWatchdog?.cancel()
         controlQueue.sync { teardown() }
     }
 
@@ -153,16 +293,25 @@ public final class SystemAudioTap: SystemAudioCapturing, @unchecked Sendable {
     /// it produces an endless rebuild loop that never captures anything.
     private func ensureCapturing() {
         dispatchPrecondition(condition: .onQueue(controlQueue))
-        let (running, aggregate, framesSeen) = lock.withLock {
-            (isRunning, aggregateID, lastFrameAt)
+        let seen = counters.snapshot
+        let (running, aggregate, framesAtBuild) = lock.withLock {
+            (isRunning, aggregateID, framesAtLastBuild)
         }
         guard running else { return }
 
         let now = Clock.now()
+        let framesSeen = seen.lastFrameAt
         let haveAggregate = aggregate != AudioObjectID(kAudioObjectUnknown)
 
         // Samples arrived recently – nothing to do.
-        if haveAggregate && now - framesSeen < Self.staleAfterSeconds { return }
+        if haveAggregate && now - framesSeen < Self.staleAfterSeconds {
+            // Ein Aufbau, der wirklich Rahmen geliefert hat, löscht die
+            // Fehlversuche. Nur so zählt der Zähler eine Folge von
+            // Fehlschlägen und nicht die Summe aller Aufbauten einer langen
+            // Sitzung.
+            if seen.frames > framesAtBuild { lock.withLock { failedBuildAttempts = 0 } }
+            return
+        }
 
         guard Self.outputEngineIsRunning() else {
             // Nothing is playing, so there is nothing to capture. Release the
@@ -178,16 +327,67 @@ public final class SystemAudioTap: SystemAudioCapturing, @unchecked Sendable {
         teardown()
         do {
             try build()
-            lock.withLock { lastFrameAt = Clock.now() }
+            counters.touch(at: Clock.now())
             let builds = lock.withLock { buildCount }
             Log.audio.info("System tap built (attempt \(builds, privacy: .public))")
             if builds > 1 {
-                onStatusChange?("Systemton erkannt – Aufnahme läuft auf „\(tappedDeviceName)“.")
+                report(status: "Systemton erkannt – Aufnahme läuft auf „\(tappedDeviceName)“.")
             }
         } catch {
             Log.audio.error("Tap build failed: \(String(describing: error), privacy: .public)")
-            onStatusChange?("Systemaudio konnte nicht gestartet werden: \(statusMessage(for: error))")
+            let attempts = lock.withLock { () -> Int in
+                failedBuildAttempts += 1
+                return failedBuildAttempts
+            }
+            guard attempts >= Self.maximumBuildAttempts else {
+                report(status: "Systemaudio konnte nicht gestartet werden: \(statusMessage(for: error))")
+                return
+            }
+            giveUp(after: error, attempts: attempts)
         }
+    }
+
+    /// Beendet die Erfassung endgültig, nachdem der Wiederaufbau erschöpft ist.
+    ///
+    /// `stop()` darf hier NICHT aufgerufen werden: es nimmt
+    /// `controlQueue.sync`, und diese Methode läuft schon auf `controlQueue` –
+    /// das wäre ein Selbstblock. Stattdessen derselbe Abbau von Hand.
+    private func giveUp(after error: Error, attempts: Int) {
+        dispatchPrecondition(condition: .onQueue(controlQueue))
+        Log.audio.error(
+            "Tap build failed \(attempts, privacy: .public) times in a row – giving up"
+        )
+        let staleWatchdog: DispatchSourceTimer? = lock.withLock {
+            isRunning = false
+            handler = nil
+            defaultDeviceListener = nil
+            engineListener = nil
+            let timer = watchdog
+            watchdog = nil
+            return timer
+        }
+        staleWatchdog?.cancel()
+        teardown()
+        let message = "Systemton-Erfassung wurde beendet. Bitte Sitzung neu starten. "
+            + statusMessage(for: error)
+        report(status: message)
+        onCaptureFailure?(message)
+    }
+
+    /// Schickt einen Hinweis nur, wenn er nicht schon der letzte war.
+    ///
+    /// Der Wachhund tickt jede Sekunde, die Abkühlung erlaubt alle 3 s einen
+    /// Versuch, und `SessionCoordinator.makeSystemCapture` verdrahtet
+    /// `onStatusChange` ungefiltert auf `emit(.notice(…))`: ohne diesen
+    /// Vergleich stand derselbe Satz 20-mal pro Minute in der Oberfläche.
+    private func report(status message: String) {
+        let changed = lock.withLock { () -> Bool in
+            guard lastStatusMessage != message else { return false }
+            lastStatusMessage = message
+            return true
+        }
+        guard changed else { return }
+        onStatusChange?(message)
     }
 
     /// `kAudioHardwareIllegalOperationError` also covers HAL/configuration
@@ -212,7 +412,18 @@ public final class SystemAudioTap: SystemAudioCapturing, @unchecked Sendable {
         timer.schedule(deadline: .now() + 1.5, repeating: 1.0)
         timer.setEventHandler { [weak self] in self?.ensureCapturing() }
         timer.resume()
-        watchdog = timer
+        // `watchdog` steht unter derselben Sperre wie jedes andere geteilte
+        // Feld. Ohne sie gaben überlappende `start()`/`stop()` denselben
+        // `DispatchSourceTimer` zweimal frei; ein `stop()`, das zwischen
+        // Anlage und Einhängen fiel, hätte ihn gar nicht abgebrochen.
+        let (staleWatchdog, accepted): (DispatchSourceTimer?, Bool) = lock.withLock {
+            guard isRunning else { return (nil, false) }
+            let previous = watchdog
+            watchdog = timer
+            return (previous, true)
+        }
+        staleWatchdog?.cancel()
+        if !accepted { timer.cancel() }
     }
 
     /// Listens for the output device starting or stopping playback.
@@ -285,7 +496,20 @@ public final class SystemAudioTap: SystemAudioCapturing, @unchecked Sendable {
 
         // A mono mixdown of every process. Speech recognition wants mono anyway,
         // so mixing down here halves everything downstream.
-        let description = CATapDescription(monoGlobalTapButExcludeProcesses: [])
+        //
+        // Der eigene Prozess wird ausgenommen – das Gegenstück zu
+        // `excludesCurrentProcessAudio` in `ScreenCaptureAudio`: sobald
+        // AlfredHelp Antworten vorliest, nähme ein globaler Tap die eigene
+        // Ausgabe wieder auf und schickte die Erkennung in eine Rückkopplung.
+        // Core Audio kennt Prozesse nur als `AudioObjectID`; existiert für uns
+        // noch keine (der Prozess hat nie Ton ausgegeben), bleibt die Liste
+        // leer – auszunehmen ist dann ohnehin nichts.
+        let ownProcess = (try? AudioObject.processObject(forPID: getpid()))
+            ?? AudioObjectID(kAudioObjectUnknown)
+        let excludedProcesses = ownProcess == AudioObjectID(kAudioObjectUnknown)
+            ? []
+            : [ownProcess]
+        let description = CATapDescription(monoGlobalTapButExcludeProcesses: excludedProcesses)
         description.name = "AlfredHelp Systemaudio"
         description.isPrivate = true
         description.muteBehavior = .unmuted
@@ -353,11 +577,21 @@ public final class SystemAudioTap: SystemAudioCapturing, @unchecked Sendable {
             throw AudioCaptureError.aggregateDeviceFailed(aggregateStatus)
         }
 
+        // Format und Abnehmer EINMAL beim Aufbau festlegen und dem Block fest
+        // mitgeben, statt sie im Block pro Puffer unter Sperre zu lesen.
+        let currentHandler = lock.withLock { handler }
+        guard let currentHandler else {
+            AudioHardwareDestroyAggregateDevice(newAggregateID)
+            AudioHardwareDestroyProcessTap(newTapID)
+            throw AudioCaptureError.ioProcFailed(kAudioHardwareBadObjectError)
+        }
+        let delivery = TapDelivery(format: mono, counters: counters, callback: currentHandler)
+
         var newProcID: AudioDeviceIOProcID?
         let procStatus = AudioDeviceCreateIOProcIDWithBlock(
             &newProcID, newAggregateID, ioQueue
-        ) { [weak self] _, inputData, inputTime, _, _ in
-            self?.handleInput(inputData, timestamp: inputTime)
+        ) { _, inputData, inputTime, _, _ in
+            delivery.handle(inputData, timestamp: inputTime)
         }
         guard procStatus == noErr, let newProcID else {
             AudioHardwareDestroyAggregateDevice(newAggregateID)
@@ -380,6 +614,7 @@ public final class SystemAudioTap: SystemAudioCapturing, @unchecked Sendable {
             tapFormat = format
             monoFormat = mono
             buildCount += 1
+            framesAtLastBuild = counters.snapshot.frames
         }
     }
 
@@ -404,85 +639,13 @@ public final class SystemAudioTap: SystemAudioCapturing, @unchecked Sendable {
         }
     }
 
-    // MARK: - Audio thread
-
-    private func handleInput(
-        _ bufferList: UnsafePointer<AudioBufferList>,
-        timestamp: UnsafePointer<AudioTimeStamp>
-    ) {
-        let (format, callback) = lock.withLock { () -> (AVAudioFormat?, (@Sendable (AudioChunk) -> Void)?) in
-            callbackCount += 1
-            return (monoFormat, handler)
-        }
-        guard let format, let callback else { return }
-
-        let list = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: bufferList))
-        guard list.count > 0 else { return }
-
-        let first = list[0]
-        guard first.mDataByteSize > 0, first.mNumberChannels > 0 else { return }
-        let bytesPerChannelFrame = UInt32(MemoryLayout<Float>.size)
-        let frameCount = first.mDataByteSize / (bytesPerChannelFrame * first.mNumberChannels)
-        guard frameCount > 0,
-              let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount),
-              let destination = output.floatChannelData?[0] else { return }
-        output.frameLength = frameCount
-
-        // Mix everything down to one channel. Vektorisiert, weil das hier auf
-        // dem Audio-Thread liegt: `vDSP_vadd` für einkanalige Puffer,
-        // `vDSP_vswsum`-frei über einen Schrittzugriff für verschachtelte.
-        var channelsMixed: UInt32 = 0
-        vDSP_vclr(destination, 1, vDSP_Length(frameCount))
-
-        for buffer in list {
-            guard let raw = buffer.mData else { continue }
-            let channels = buffer.mNumberChannels
-            guard channels > 0 else { continue }
-            let samples = raw.assumingMemoryBound(to: Float.self)
-            let available = buffer.mDataByteSize / (bytesPerChannelFrame * channels)
-            let usable = vDSP_Length(min(available, frameCount))
-            if channels == 1 {
-                vDSP_vadd(destination, 1, samples, 1, destination, 1, usable)
-            } else {
-                // Verschachtelt: jede Spur mit ihrem Schritt lesen und bereits
-                // geteilt aufaddieren. `vDSP_vsma` rechnet D = A·b + C, der
-                // Faktor trifft also nur den neuen Beitrag – ein Skalieren des
-                // Ziels am Ende würde auch die Puffer davor mit erwischen.
-                let step = vDSP_Stride(channels)
-                var inverse = 1 / Float(channels)
-                for channel in 0..<Int(channels) {
-                    vDSP_vsma(
-                        samples.advanced(by: channel), step,
-                        &inverse,
-                        destination, 1,
-                        destination, 1,
-                        usable
-                    )
-                }
-            }
-            channelsMixed += 1
-        }
-
-        if channelsMixed > 1 {
-            var scale = 1 / Float(channelsMixed)
-            vDSP_vsmul(destination, 1, &scale, destination, 1, vDSP_Length(frameCount))
-        }
-
-        lock.withLock {
-            deliveredFrames += Int(frameCount)
-            lastFrameAt = Clock.now()
-        }
-
-        let time = AVAudioTime(
-            hostTime: timestamp.pointee.mHostTime,
-            sampleTime: AVAudioFramePosition(timestamp.pointee.mSampleTime),
-            atRate: format.sampleRate
-        )
-        callback(AudioChunk(source: .system, buffer: output, time: time, peak: output.peakAmplitude))
-    }
-
     deinit {
-        watchdog?.cancel()
+        let staleWatchdog: DispatchSourceTimer? = lock.withLock {
+            let timer = watchdog
+            watchdog = nil
+            return timer
+        }
+        staleWatchdog?.cancel()
         teardown()
     }
 }

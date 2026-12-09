@@ -110,15 +110,37 @@ public protocol AudioCapturing: AnyObject, Sendable {
 /// Was die beiden Systemton-Verfahren zusätzlich können müssen.
 ///
 /// Bewusst getrennt vom allgemeinen `AudioCapturing`: das Mikrofon braucht
-/// weder eine Rahmenzählung für die Freigabeprüfung noch einen Kanal für
-/// Klartext-Hinweise zur Systemton-Berechtigung.
+/// weder eine Rahmenzählung für die Freigabeprüfung noch eine Eskalation für
+/// die Systemton-Berechtigung. Seinen eigenen Hinweiskanal für Gerätewechsel
+/// hat es inzwischen (`MicrophoneCapture.onStatusChange`), nur eben keinen,
+/// der in dieses Protokoll gehört.
 public protocol SystemAudioCapturing: AudioCapturing {
     /// Wie viele Rahmen bisher wirklich angekommen sind – die einzige Auskunft,
     /// die eine erteilte Freigabe von einer fehlenden unterscheidet. macOS
     /// meldet eine fehlende Freigabe nicht, es liefert Nullen.
     var deliveredFrameCount: Int { get }
+    /// Spielt der Ausgang gerade überhaupt etwas, das zu erfassen wäre?
+    ///
+    /// Ohne diese Auskunft ist „keine Rahmen" kein Befund. `SystemAudioTap`
+    /// baut seinen Tap absichtlich nicht auf, solange nichts spielt (gemessen:
+    /// ein Aggregat, das bei Stille entsteht, reißt die HAL ihren IO-Workloop
+    /// ~95 ms nach `AudioDeviceStart` wieder ab und erholt sich nie). Der
+    /// Freigabe-Wächter meldete deshalb „Freigabe fehlt", wenn der Nutzer die
+    /// Sitzung startete, bevor jemand sprach – der Normalfall. Mit dieser
+    /// Auskunft lautet das Kriterium „der Ausgang spielt, aber es kommen keine
+    /// Rahmen".
+    var outputIsPlaying: Bool { get }
     /// Meldet Klartext-Probleme des Backends (fehlende Freigabe, Gerätefehler).
     var onStatusChange: (@Sendable (String) -> Void)? { get set }
+    /// Endgültiges Scheitern: die Erfassung kommt aus eigener Kraft nicht mehr
+    /// hoch und die Sitzung muss enden.
+    ///
+    /// Gehört ins Protokoll, nicht in ein Backend: `ScreenCaptureAudio` hatte
+    /// damit eine Eskalation, `SystemAudioTap` keine – dort versuchte der
+    /// Wachhund bei verweigerter Freigabe alle 3 s einen neuen
+    /// `AudioHardwareCreateProcessTap`, unbegrenzt, und schickte denselben
+    /// Hinweis 20-mal pro Minute in die Oberfläche.
+    var onCaptureFailure: (@Sendable (String) -> Void)? { get set }
 }
 
 enum AudioCaptureError: LocalizedError {

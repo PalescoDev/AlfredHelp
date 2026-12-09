@@ -134,6 +134,34 @@ public enum AudioObject {
         }
     }
 
+    /// Übersetzt eine Prozesskennung in das Core-Audio-Objekt, das diesen
+    /// Prozess vertritt.
+    ///
+    /// `CATapDescription` benennt Prozesse als `AudioObjectID`, nicht als PID –
+    /// ohne diese Übersetzung lässt sich der eigene Prozess aus einem globalen
+    /// Tap nicht ausnehmen. Die Eigenschaft braucht die PID als Qualifier,
+    /// weshalb sie nicht über `value(_:_:defaultValue:operation:)` geht.
+    public static func processObject(forPID pid: pid_t) throws -> AudioObjectID {
+        var addr = address(kAudioHardwarePropertyTranslatePIDToProcessObject)
+        var qualifier = pid
+        var result = AudioObjectID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        let status = withUnsafeMutablePointer(to: &qualifier) { qualifierPointer in
+            AudioObjectGetPropertyData(
+                AudioObjectID(kAudioObjectSystemObject),
+                &addr,
+                UInt32(MemoryLayout<pid_t>.size),
+                qualifierPointer,
+                &size,
+                &result
+            )
+        }
+        guard status == noErr else {
+            throw Error(status: status, operation: "translate PID to process object")
+        }
+        return result
+    }
+
     public static func deviceUID(_ deviceID: AudioObjectID) throws -> String {
         try string(deviceID, address(kAudioDevicePropertyDeviceUID), operation: "read device UID")
     }

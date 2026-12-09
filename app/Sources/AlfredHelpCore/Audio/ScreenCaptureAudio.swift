@@ -172,7 +172,7 @@ public final class ScreenCaptureAudio: NSObject, SystemAudioCapturing, @unchecke
 
     public var onStatusChange: (@Sendable (String) -> Void)?
     /// Fatal asynchronous capture errors must also end the owning session.
-    var onCaptureFailure: (@Sendable (String) -> Void)?
+    public var onCaptureFailure: (@Sendable (String) -> Void)?
 
     public override init() {
         super.init()
@@ -195,6 +195,12 @@ public final class ScreenCaptureAudio: NSObject, SystemAudioCapturing, @unchecke
     public var deliveredFrameCount: Int {
         lock.withLock { deliveredFrames }
     }
+
+    /// Hier immer `true`: ScreenCaptureKit liefert auch bei Stille Rahmen –
+    /// im Probe-Bericht vom 8. August 710 400 Rahmen bei Spitzenpegel 0,0000.
+    /// „Keine Rahmen" ist bei diesem Verfahren also für sich schon ein Befund,
+    /// unabhängig davon, ob gerade etwas spielt.
+    public var outputIsPlaying: Bool { true }
 
     public var diagnostics: Diagnostics {
         lock.withLock {
@@ -668,28 +674,12 @@ extension ScreenCaptureAudio: SCStreamOutput {
             }
         }
 
-        guard let first = list.first, first.mDataByteSize > 0 else { return nil }
-        let frameCount = AVAudioFrameCount(Int(first.mDataByteSize) / MemoryLayout<Float>.size)
-        guard frameCount > 0,
-              let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount),
-              let destination = output.floatChannelData?[0] else { return nil }
-        output.frameLength = frameCount
-
-        vDSP_vclr(destination, 1, vDSP_Length(frameCount))
-        var channels = 0
-        for buffer in list {
-            guard let raw = buffer.mData else { continue }
-            let samples = raw.assumingMemoryBound(to: Float.self)
-            let available = Int(buffer.mDataByteSize) / MemoryLayout<Float>.size
-            let usable = min(available, Int(frameCount))
-            vDSP_vadd(destination, 1, samples, 1, destination, 1, vDSP_Length(usable))
-            channels += 1
-        }
-        if channels > 1 {
-            var scale = 1 / Float(channels)
-            vDSP_vsmul(destination, 1, &scale, destination, 1, vDSP_Length(frameCount))
-        }
-        return output
+        // Die Zusammenführung steht in `AudioMixdown` – dieselbe Rechnung
+        // benutzt `SystemAudioTap`. Vorher leitete sie die Rahmenzahl hier
+        // allein aus der Bytelänge ab und ignorierte `mNumberChannels`; siehe
+        // dort, warum das bei einem verschachtelten Puffer lautlos alles
+        // verschoben hätte.
+        return AudioMixdown.mixToMono(list, into: format)
     }
 }
 

@@ -89,6 +89,43 @@ final class OrderedUtteranceDelivery: @unchecked Sendable {
     }
 }
 
+/// Genau ein Wert je Audioquelle – ohne Wörterbuch.
+///
+/// `noteLevel` läuft im Erfassungs-Callback, also auf dem Audio-Thread. Es
+/// schrieb seine Sprechzeitpunkte bisher in ein Swift-`Dictionary`, von dem der
+/// Leerlauf-Zeitgeber viermal pro Sekunde unter demselben Lock eine Kopie zog.
+/// Damit war das Wörterbuch nicht mehr eindeutig referenziert, und der nächste
+/// Schreibzugriff aus dem Callback löste Copy-on-Write aus: `malloc` + `memcpy`
+/// + `free` auf dem Audio-Thread, planmäßig alle 0,25 s provoziert.
+///
+/// `AudioSourceKind` hat genau zwei Fälle, also zwei Felder. Für die Pegel
+/// (`pendingSystemLevel`, `pendingMicrophoneLevel`, `maxSystemPeak`) war das
+/// immer schon so gelöst; hier steht nur dasselbe, einmal benannt.
+struct SourceSlots<Value: Sendable>: Sendable {
+    private var systemValue: Value
+    private var microphoneValue: Value
+
+    init(repeating value: Value) {
+        systemValue = value
+        microphoneValue = value
+    }
+
+    subscript(source: AudioSourceKind) -> Value {
+        get {
+            switch source {
+            case .system: return systemValue
+            case .microphone: return microphoneValue
+            }
+        }
+        set {
+            switch source {
+            case .system: systemValue = newValue
+            case .microphone: microphoneValue = newValue
+            }
+        }
+    }
+}
+
 /// Wires capture → transcription → assistant together and exposes one switch
 /// for the UI.
 public final class SessionCoordinator: @unchecked Sendable {
@@ -138,10 +175,17 @@ public final class SessionCoordinator: @unchecked Sendable {
     private var pendingSystemLevel: Float = 0
     /// Latest volatile hypothesis per source – whether there is anything
     /// waiting to be finalised at all.
-    private var volatileState: [AudioSourceKind: String] = [:]
+    ///
+    /// Der leere String ist „nichts offen". Ein `nil` im Wörterbuch und ein
+    /// leerer String waren in `finalizeAfterSpeechPause` (`where !text.isEmpty`)
+    /// ohnehin nicht zu unterscheiden – das bleibt hier ausdrücklich so, statt
+    /// zufällig so.
+    private var volatileState = SourceSlots(repeating: "")
     /// Last moment audio from this source was loud enough to be speech.
-    private var lastSpeechAt: [AudioSourceKind: Double] = [:]
-    private var lastForcedFinalize: [AudioSourceKind: Double] = [:]
+    /// `nil` heißt „hat noch nie gesprochen"; davon hängt ab, ob überhaupt eine
+    /// Pause gemessen werden kann.
+    private var lastSpeechAt = SourceSlots<Double?>(repeating: nil)
+    private var lastForcedFinalize = SourceSlots<Double?>(repeating: nil)
     private var maxSystemPeak: Float = 0
     private var silenceWatchdog: DispatchWorkItem?
     private var pendingMicrophoneLevel: Float = 0
@@ -160,7 +204,12 @@ public final class SessionCoordinator: @unchecked Sendable {
         self.delivery = OrderedUtteranceDelivery { utterance in
             await pipeline.ingest(utterance)
         }
-
+        // Ein Mikrofon, das nach einem Gerätewechsel nicht wieder hochkommt,
+        // muss sich melden. Für den Systemton gibt es zwei Wächter, für das
+        // Mikrofon keinen – dieser Kanal ist die einzige Auskunft.
+        microphone.onStatusChange = { [weak self] message in
+            self?.emit(.notice(message))
+        }
     }
 
     /// Baut die Systemton-Erfassung passend zur Einstellung auf.
@@ -172,12 +221,13 @@ public final class SessionCoordinator: @unchecked Sendable {
         capture.onStatusChange = { [weak self] message in
             self?.emit(.notice(message))
         }
-        if let capture = capture as? ScreenCaptureAudio {
-            capture.onCaptureFailure = { [weak self] message in
-                guard let self else { return }
-                self.emit(.failure(message))
-                Task { await self.stop() }
-            }
+        // Für BEIDE Verfahren: ein erschöpfter Wiederaufbau muss die Sitzung
+        // beenden. Solange das nur für `ScreenCaptureAudio` verdrahtet war,
+        // versuchte der Core-Audio-Tap es bei verweigerter Freigabe ewig weiter.
+        capture.onCaptureFailure = { [weak self] message in
+            guard let self else { return }
+            self.emit(.failure(message))
+            Task { await self.stop() }
         }
         return capture
     }
@@ -187,6 +237,12 @@ public final class SessionCoordinator: @unchecked Sendable {
     /// `stop()` das Feld nebenher leert – deshalb über das Lock.
     private var systemFramesDelivered: Int {
         stateLock.withLock { systemCapture }?.deliveredFrameCount ?? 0
+    }
+
+    /// Ob gerade überhaupt etwas zu erfassen wäre. Ohne Erfassung `false` – wer
+    /// nichts aufgebaut hat, hat auch kein Freigabeproblem zu melden.
+    private var systemCaptureOutputIsPlaying: Bool {
+        stateLock.withLock { systemCapture }?.outputIsPlaying ?? false
     }
 
     private static func deviceName(of capture: (any SystemAudioCapturing)?) -> String {
@@ -395,9 +451,9 @@ public final class SessionCoordinator: @unchecked Sendable {
 
         stateLock.withLock {
             maxSystemPeak = 0
-            volatileState.removeAll()
-            lastSpeechAt.removeAll()
-            lastForcedFinalize.removeAll()
+            volatileState = SourceSlots(repeating: "")
+            lastSpeechAt = SourceSlots<Double?>(repeating: nil)
+            lastForcedFinalize = SourceSlots<Double?>(repeating: nil)
         }
         startTimers()
         if settings.captureSystemAudio { startPermissionWatchdog() }
@@ -584,9 +640,9 @@ public final class SessionCoordinator: @unchecked Sendable {
             microphoneAssembler = UtteranceAssembler(source: .microphone)
         }
         stateLock.withLock {
-            volatileState.removeAll()
-            lastSpeechAt.removeAll()
-            lastForcedFinalize.removeAll()
+            volatileState = SourceSlots(repeating: "")
+            lastSpeechAt = SourceSlots<Double?>(repeating: nil)
+            lastForcedFinalize = SourceSlots<Double?>(repeating: nil)
         }
         await resetBarrier.value
         stateLock.withLock { isResetting = false }
@@ -670,7 +726,7 @@ public final class SessionCoordinator: @unchecked Sendable {
             return
         }
         stateLock.withLock {
-            volatileState[event.source] = nil
+            volatileState[event.source] = ""
         }
         let generation = delivery.currentGeneration
         assemblerQueue.async { [weak self] in
@@ -708,7 +764,9 @@ public final class SessionCoordinator: @unchecked Sendable {
             (volatile: volatileState, speech: lastSpeechAt, forced: lastForcedFinalize)
         }
 
-        for (source, text) in snapshot.volatile where !text.isEmpty {
+        for source in AudioSourceKind.allCases {
+            let text = snapshot.volatile[source]
+            guard !text.isEmpty else { continue }
             guard let spokeAt = snapshot.speech[source] else { continue }
             let quietFor = now - spokeAt
             guard quietFor >= Self.speechPauseSeconds else { continue }
@@ -768,11 +826,33 @@ public final class SessionCoordinator: @unchecked Sendable {
 
     /// Ein Tap ohne Berechtigung wirft keinen Fehler – er bleibt einfach stumm.
     /// Statt den Nutzer raten zu lassen, wird das nach wenigen Sekunden gemeldet.
+    ///
+    /// „Keine Rahmen" allein genügt dafür nicht. Beim Core-Audio-Tap ist es der
+    /// erwartete Zustand, solange nichts spielt: `SystemAudioTap.ensureCapturing()`
+    /// baut dann absichtlich nichts auf. Dieser Wächter meldete deshalb jedem,
+    /// der die Sitzung vor dem ersten gesprochenen Wort startete – dem
+    /// Normalfall –, die Freigabe fehle, obwohl sie erteilt war. Das Kriterium
+    /// lautet jetzt „der Ausgang spielt, aber es kommen keine Rahmen"; beim
+    /// Standardverfahren ist `outputIsPlaying` konstant `true`, dort ändert sich
+    /// also nichts (ScreenCaptureKit liefert auch bei Stille Rahmen, und
+    /// `bringUp()` wartet dort vor dem Start des Wächters die Startbestätigung
+    /// ab).
+    ///
+    /// Nachsichtiger darf das nicht werden: für die Kategorie *Audioaufnahme*
+    /// gibt es keine Vorabprüfung (`SystemAudioPermission.isGranted(backend:)`
+    /// gibt für `.processTap` bewusst `nil` zurück). Eine wirklich fehlende
+    /// Freigabe fängt deshalb weiterhin der 30-Sekunden-Pegelwächter unten als
+    /// zweite Linie – auch dann, wenn zum Zeitpunkt dieser Prüfung noch nichts
+    /// lief.
     private func startPermissionWatchdog() {
         permissionWatchdog?.cancel()
         let item = DispatchWorkItem { [weak self] in
             guard let self, currentState.isRunning else { return }
             guard systemFramesDelivered == 0 else { return }
+            guard systemCaptureOutputIsPlaying else {
+                Log.audio.info("No system audio frames after 6 s, but nothing is playing – not a permission problem")
+                return
+            }
             Log.audio.error("No system audio frames after 6 s")
             emit(.audioPermissionNeeded)
         }

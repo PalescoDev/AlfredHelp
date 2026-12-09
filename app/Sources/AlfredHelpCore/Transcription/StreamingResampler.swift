@@ -50,16 +50,4 @@ final class StreamingResampler {
         guard status != .error, output.frameLength > 0 else { return nil }
         return output
     }
-
-    /// Silence in the analyzer's own format, used to keep the timeline
-    /// contiguous when the pre-roll buffer is flushed.
-    func makeSilence(frames: AVAudioFrameCount) -> AVAudioPCMBuffer? {
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: frames),
-              let data = buffer.floatChannelData else { return nil }
-        buffer.frameLength = frames
-        for channel in 0..<Int(outputFormat.channelCount) {
-            data[channel].update(repeating: 0, count: Int(frames))
-        }
-        return buffer
-    }
 }
