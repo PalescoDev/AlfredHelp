@@ -913,13 +913,30 @@ public actor AssistantPipeline {
                 if !chunk.text.isEmpty, now - lastEmitAt >= Self.deltaEmitInterval {
                     lastEmitAt = now
                     let parts = stream.current
-                    // Concrete numbers remain hidden until the complete answer
-                    // can be checked against its supplied evidence.
-                    if !parts.spoken.contains(where: \.isNumber),
-                       !parts.details.contains(where: \.isNumber) {
-                        if firstTokenAt == nil, !parts.spoken.isEmpty { firstTokenAt = now }
+                    // Konkrete Zahlen bleiben verborgen, bis die vollständige
+                    // Antwort gegen ihre Belege geprüft werden kann – aber
+                    // feldweise. Vorher prüfte die Sperre den gesamten
+                    // bisherigen Text samt `details`, also auch den Teil hinter
+                    // dem Aufklapppfeil: eine einzige Ziffer irgendwo darin
+                    // hielt die Anzeige bis `answerFinished` an. Gemessen
+                    // erstes Token nach 679 ms, sichtbarer Text erst nach
+                    // 2563–3751 ms. Bei Status- und Terminfragen enthält die
+                    // Antwort fast immer eine Zahl („etwa 8 Stunden"), das war
+                    // also der Normalfall, nicht der Rand.
+                    let spokenIsClean = !parts.spoken.contains(where: \.isNumber)
+                    let detailsAreClean = !parts.details.contains(where: \.isNumber)
+                    // Die Kennzahl hängt am ersten erzeugten Wort, nicht daran,
+                    // ob es gezeigt werden durfte. Stand sie vorher innerhalb
+                    // der Sperre, fehlte `timeToFirstWordMilliseconds` genau
+                    // bei den Antworten mit Zahlen – also bei den meisten, und
+                    // damit bei genau der Kennzahl, an der dieses Projekt seine
+                    // Optimierungen messt.
+                    if firstTokenAt == nil, !parts.spoken.isEmpty { firstTokenAt = now }
+                    if spokenIsClean {
                         publish(.answerDelta(
-                            id: card.id, text: parts.spoken, details: parts.details
+                            id: card.id,
+                            text: parts.spoken,
+                            details: detailsAreClean ? parts.details : ""
                         ))
                     }
                 }
