@@ -21,11 +21,54 @@ public struct SessionArchive: Sendable {
         public let summary: String
         public let keyPoints: [String]
         public let openPoints: [String]
+
+        enum CodingKeys: String, CodingKey {
+            case erstelltMit, startedAt, endedAt, sourceLanguage
+            case entries, summary, keyPoints, openPoints
+        }
     }
 
+    /// Der Ordner mit den fertigen Protokollen.
     public static var directory: URL {
+        supportDirectory.appendingPathComponent("Protokolle", isDirectory: true)
+    }
+
+    /// Der Ordner für die Rettungskopie – getrennt von den Protokollen.
+    ///
+    /// Eine laufende Sitzung ist kein fertiges Protokoll: sie gehört nicht in
+    /// den Ordner, den der Nutzer öffnet, und darf nicht in `Transskript.md`
+    /// auftauchen. Ein eigener, erkennbar benannter Ort macht beides unmöglich.
+    static var rescueDirectory: URL {
+        supportDirectory.appendingPathComponent("Rettung", isDirectory: true)
+    }
+
+    private static var supportDirectory: URL {
+        if let override = overrideLock.withLock({ overriddenSupportDirectory }) { return override }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return base.appendingPathComponent("\(Branding.appName)/Protokolle", isDirectory: true)
+        return base.appendingPathComponent(Branding.appName, isDirectory: true)
+    }
+
+    /// Nur für Tests – und absichtlich nicht `public`.
+    ///
+    /// Ohne diesen Weg gäbe es keinen: die Ordner zeigten fest auf den echten
+    /// Application-Support-Ordner, jeder Test hätte also in die Protokolle des
+    /// Nutzers geschrieben. Für die App ändert sich nichts, solange niemand
+    /// überschreibt – `Protokolle` und `Rettung` liegen weiter da, wo sie lagen.
+    static func overrideSupportDirectory(_ url: URL?) {
+        overrideLock.withLock { overriddenSupportDirectory = url }
+    }
+
+    private static let overrideLock = NSLock()
+    // Globaler veränderlicher Zustand braucht in Sprachmodus 6 eine Begründung:
+    // Zugriff läuft ausschließlich über `overrideLock`.
+    private nonisolated(unsafe) static var overriddenSupportDirectory: URL?
+
+    /// Ein Dekodierer, der zu `save` passt. Eine Stelle, damit die Darstellung
+    /// die Protokolle nicht anders liest als sie geschrieben wurden.
+    static func makeDecoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
     }
 
     /// Returns the file it wrote, or `nil` when there was nothing worth saving.
@@ -36,8 +79,17 @@ public struct SessionArchive: Sendable {
         sourceLanguage: String
     ) -> URL? {
         guard !utterances.isEmpty else { return nil }
+        return save(record(from: utterances, memory: memory, sourceLanguage: sourceLanguage))
+    }
 
-        let record = Record(
+    /// Baut das Protokoll, schreibt es aber nicht. Dieselbe Form bekommt die
+    /// Rettungskopie – was gerettet wird, ist später ein gewöhnliches Protokoll.
+    public static func record(
+        from utterances: [Utterance],
+        memory: MemorySnapshot,
+        sourceLanguage: String
+    ) -> Record {
+        Record(
             erstelltMit: Branding.signature,
             startedAt: utterances.first?.createdAt ?? Date(),
             endedAt: utterances.last?.createdAt ?? Date(),
@@ -54,7 +106,12 @@ public struct SessionArchive: Sendable {
             keyPoints: memory.keyPoints,
             openPoints: memory.openPoints
         )
+    }
 
+    /// Schreibt ein fertiges Protokoll und erneuert danach die Übersicht.
+    @discardableResult
+    static func save(_ record: Record) -> URL? {
+        guard !record.entries.isEmpty else { return nil }
         do {
             try FileManager.default.createDirectory(
                 at: directory, withIntermediateDirectories: true
@@ -65,6 +122,10 @@ public struct SessionArchive: Sendable {
             encoder.dateEncodingStrategy = .iso8601
             try encoder.encode(record).write(to: url, options: .atomic)
             Log.pipeline.info("Session archived (\(record.entries.count, privacy: .public) Einträge)")
+            // Die lesbare Übersicht danach – und ausdrücklich erst danach. Sie
+            // ist nur eine Darstellung der JSON-Protokolle; scheitert sie, ist
+            // das Gespräch trotzdem gesichert. `rebuild` wirft deshalb nicht.
+            TranscriptMarkdown.rebuild(in: directory)
             return url
         } catch {
             Log.pipeline.error("Archive failed: \(String(describing: error), privacy: .public)")
@@ -97,6 +158,105 @@ public struct SessionArchive: Sendable {
         return candidate
     }
 
+    // MARK: - Rettungskopie
+
+    /// Die Vorsorge für den Fall, in dem niemand gefragt werden kann.
+    ///
+    /// Ein Absturz, ein SIGKILL, ein Stromausfall: `applicationShouldTerminate`
+    /// läuft dann nicht, es gibt keinen Dialog und keine Gelegenheit, das
+    /// Protokoll noch zu schreiben. Genau so ist einem Nutzer ein ganzes
+    /// Gespräch verloren gegangen. Eine Rückfrage beim Beenden hilft dagegen
+    /// nichts – gegen diesen Fall hilft nur, während der Sitzung mitzuschreiben
+    /// und beim nächsten Start nachzusehen.
+    ///
+    /// Bewusst **kein** fertiges Protokoll: eigener Ordner, eigener Name. Ein
+    /// halb gelaufenes Gespräch soll nicht neben den fertigen liegen und nicht
+    /// in `Transskript.md` erscheinen, bevor der Nutzer es angenommen hat.
+    public enum Rescue {
+
+        public static let fileName = "laufendes-Gespräch.json"
+
+        public static var fileURL: URL {
+            rescueDirectory.appendingPathComponent(fileName)
+        }
+
+        /// Legt die Rettungskopie an oder erneuert sie.
+        ///
+        /// Atomar – und das ist hier der ganze Sinn: wer gegen einen Absturz
+        /// schreibt, darf nicht die Datei sein, die der Absturz halb fertig
+        /// erwischt. Wirft nicht; ein Fehler darf die laufende Sitzung nicht
+        /// behelligen.
+        @discardableResult
+        public static func write(_ record: Record) -> Bool {
+            guard !record.entries.isEmpty else { return false }
+            do {
+                try FileManager.default.createDirectory(
+                    at: rescueDirectory, withIntermediateDirectories: true
+                )
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.withoutEscapingSlashes]
+                encoder.dateEncodingStrategy = .iso8601
+                try encoder.encode(record).write(to: fileURL, options: .atomic)
+                return true
+            } catch {
+                Log.pipeline.error(
+                    "Rettungskopie fehlgeschlagen: \(String(describing: error), privacy: .public)"
+                )
+                return false
+            }
+        }
+
+        /// Liegt eine Rettungskopie vor? Dann hat der letzte Lauf nicht geordnet
+        /// geendet, denn der geordnete Weg räumt sie weg.
+        public static func pending() -> Record? {
+            let url = fileURL
+            guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+            do {
+                let record = try makeDecoder().decode(
+                    Record.self, from: Data(contentsOf: url)
+                )
+                guard !record.entries.isEmpty else {
+                    // Leer ist nichts zu retten – und eine Frage danach wäre
+                    // nur eine Frage ohne Gegenstand.
+                    clear()
+                    return nil
+                }
+                return record
+            } catch {
+                // Unlesbar wird sie nie mehr lesbar. Bliebe sie liegen, käme die
+                // Rückfrage bei jedem Start wieder.
+                Log.pipeline.error(
+                    "Rettungskopie unlesbar, wird verworfen: \(String(describing: error), privacy: .public)"
+                )
+                clear()
+                return nil
+            }
+        }
+
+        /// Macht aus der Rettungskopie ein gewöhnliches Protokoll.
+        @discardableResult
+        public static func adopt(_ record: Record) -> URL? {
+            let url = save(record)
+            // Erst wenn das Protokoll steht, darf die Kopie weg.
+            if url != nil { clear() }
+            return url
+        }
+
+        /// Entfernt die Rettungskopie. Nach dem geordneten Beenden, nach dem
+        /// Sichern und wenn der Nutzer sie verwirft.
+        public static func clear() {
+            try? FileManager.default.removeItem(at: fileURL)
+        }
+    }
+
+    /// Erzeugt `Transskript.md` neu, ohne ein Gespräch zu speichern.
+    ///
+    /// Für den Fall, dass vorhandene Protokolle nachgetragen werden sollen.
+    @discardableResult
+    public static func rebuildTranscriptMarkdown() -> URL? {
+        TranscriptMarkdown.rebuild(in: directory)
+    }
+
     public static func listSessions() -> [URL] {
         (try? FileManager.default.contentsOfDirectory(
             at: directory,
@@ -111,5 +271,31 @@ public struct SessionArchive: Sendable {
                 .contentModificationDate ?? .distantPast
             return left > right
         } ?? []
+    }
+}
+
+extension SessionArchive.Record {
+
+    /// Nachsichtig beim Lesen, streng beim Schreiben.
+    ///
+    /// Protokolle aus früheren Fassungen haben kein `erstelltMit` – das
+    /// Wasserzeichen kam erst später dazu. Der vom Compiler erzeugte
+    /// Dekodierer verlangt den Schlüssel trotz Vorbelegung und wirft, womit
+    /// rund die Hälfte der vorhandenen Protokolle aus der Übersicht gefallen
+    /// wäre. Dasselbe gilt für Zusammenfassung und Punktelisten: fehlen sie,
+    /// sind sie leer, und ein leeres Feld ist kein Fehler. Unverzichtbar
+    /// bleiben nur Beginn, Ende und die Äußerungen selbst – ohne sie ist die
+    /// Datei kein Gespräch.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.erstelltMit = try container.decodeIfPresent(String.self, forKey: .erstelltMit) ?? ""
+        self.startedAt = try container.decode(Date.self, forKey: .startedAt)
+        self.endedAt = try container.decode(Date.self, forKey: .endedAt)
+        self.sourceLanguage =
+            try container.decodeIfPresent(String.self, forKey: .sourceLanguage) ?? ""
+        self.entries = try container.decode([SessionArchive.Entry].self, forKey: .entries)
+        self.summary = try container.decodeIfPresent(String.self, forKey: .summary) ?? ""
+        self.keyPoints = try container.decodeIfPresent([String].self, forKey: .keyPoints) ?? []
+        self.openPoints = try container.decodeIfPresent([String].self, forKey: .openPoints) ?? []
     }
 }

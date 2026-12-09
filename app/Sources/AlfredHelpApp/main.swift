@@ -65,6 +65,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         isTerminating = true
 
         Task { @MainActor in
+            // Die Rückfrage zuerst, denn sie kann das Beenden auch absagen.
+            // Sie ist nur hier möglich: bei ⌘Q, über das Menü, beim Abmelden
+            // oder Neustart. Ein Absturz kommt hier nie vorbei – dagegen hilft
+            // allein die Rettungskopie, die während der Sitzung mitläuft.
+            if model.hasUnsavedUtterances {
+                switch model.askAboutUnsavedUtterances() {
+                case .cancel:
+                    // Nicht `replyToTermination()`: das antwortet immer mit
+                    // „ja“. Und der Zustand muss zurück, sonst käme das nächste
+                    // ⌘Q nie wieder bis hierher.
+                    self.isTerminating = false
+                    NSApp.reply(toApplicationShouldTerminate: false)
+                    return
+                case .discard:
+                    model.discardUnsavedUtterances()
+                case .save:
+                    break
+                }
+            }
+
+            // Erst jetzt die Notbremse spannen: während der Hinweis offen stand,
+            // hätte sie das Programm mitten im Lesen beendet.
+            self.armTerminationFallback()
+
             await model.stop()
             // Beendet werden nur die exakten Prozess-/App-Handles, die
             // AlfredHelp selbst neu gestartet hat. Ein bereits laufendes
@@ -73,20 +97,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             replyToTermination()
         }
 
-        // Rückfalllage: hängt der Abbau – etwa weil ein Erkenner nicht
-        // zurückkommt –, darf das Programm trotzdem nicht stehen bleiben.
-        //
-        // Zwölf Sekunden statt fünf, und das ist kein Großzügigkeitsgestus:
-        // `stopManagedOllama` wartet allein bis zu fünf Sekunden darauf, dass
-        // Ollama.app seine `llama-server`-Kinder abräumt, und `model.stop()`
-        // läuft davor. Mit fünf Sekunden hier wäre diese Notbremse regelmäßig
-        // *vor* dem Abbau fertig geworden – das Programm wäre mitten im
-        // Aufräumen gegangen, und genau dabei entsteht die verwaiste Instanz,
-        // die der Abbau verhindern soll.
+        return .terminateLater
+    }
+
+    /// Rückfalllage: hängt der Abbau – etwa weil ein Erkenner nicht
+    /// zurückkommt –, darf das Programm trotzdem nicht stehen bleiben.
+    ///
+    /// Zwölf Sekunden statt fünf, und das ist kein Großzügigkeitsgestus:
+    /// `stopManagedOllama` wartet allein bis zu fünf Sekunden darauf, dass
+    /// Ollama.app seine `llama-server`-Kinder abräumt, und `model.stop()`
+    /// läuft davor. Mit fünf Sekunden hier wäre diese Notbremse regelmäßig
+    /// *vor* dem Abbau fertig geworden – das Programm wäre mitten im
+    /// Aufräumen gegangen, und genau dabei entsteht die verwaiste Instanz,
+    /// die der Abbau verhindern soll.
+    ///
+    /// Gespannt wird sie erst **nach** der Rückfrage: eine Frist, die läuft,
+    /// während der Nutzer liest, beendet das Programm beim Lesen.
+    private func armTerminationFallback() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
             self?.replyToTermination()
         }
-        return .terminateLater
     }
 
     private func replyToTermination() {

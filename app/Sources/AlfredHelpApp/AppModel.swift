@@ -80,6 +80,18 @@ final class AppModel {
             if oldValue.overlayHiddenFromScreenSharing != settings.overlayHiddenFromScreenSharing {
                 WindowPrivacy.apply(hidden: settings.overlayHiddenFromScreenSharing)
             }
+            if oldValue.storeTranscripts != settings.storeTranscripts {
+                // Wer das Mitschreiben mitten in der Sitzung abschaltet, meint
+                // auch die Rettungskopie: sie verschwindet sofort, nicht erst
+                // beim nächsten Takt. Und wer es einschaltet, soll nicht bis
+                // zum nächsten Gespräch ungeschützt bleiben.
+                if settings.storeTranscripts {
+                    if sessionState.isRunning { startRescueCopies() }
+                } else {
+                    stopRescueCopies()
+                    SessionArchive.Rescue.clear()
+                }
+            }
             let snapshot = settings
             settingsUpdateTask?.cancel()
             settingsUpdateTask = Task { [weak self] in
@@ -155,6 +167,15 @@ final class AppModel {
     private var eventRelay: OrderedPipelineEventRelay?
     private var appliedSettings: AppSettings
     private var isResettingConversation = false
+    /// Stehen die sichtbaren Zeilen schon in einem Protokoll?
+    private var conversationIsArchived = true
+    /// Läuft gerade der Takt der Rettungskopie?
+    private var rescueTask: Task<Void, Never>?
+    /// Stand der letzten geschriebenen Rettungskopie – gleicher Stand, kein
+    /// erneutes Schreiben.
+    private var lastRescuedState: (rows: Int, translated: Int) = (-1, -1)
+    /// Eine beim Start gefundene Rettungskopie, noch unbeantwortet.
+    private var foundRescue: SessionArchive.Record?
     private var conversationGeneration: UInt64 = 0
     private var bufferedConversationEvents: [(PipelineEvent, UInt64)] = []
     private let maximumRows = 500
@@ -205,6 +226,16 @@ final class AppModel {
         // Auf einem fremden Mac fehlt in aller Regel alles: Ollama, ein Modell,
         // die Erkennungsdaten. Das wird hier beschafft, bevor irgendetwas
         // anderes geprüft wird – und wer schon alles hat, merkt davon nichts.
+        // Vor allem anderen gelesen, nicht erst gefragt: ein Autostart oder ein
+        // Tastenkürzel würde die Datei sonst mit der neuen Sitzung überschreiben,
+        // bevor der Nutzer überhaupt gefragt wurde. Im Speicher ist sie sicher.
+        if settings.storeTranscripts {
+            foundRescue = SessionArchive.Rescue.pending()
+        } else {
+            // Abgeschaltetes Mitschreiben heißt: hier darf nichts liegen.
+            SessionArchive.Rescue.clear()
+        }
+
         let report = await runDependencySetup()
 
         ollamaReachable = report.ollamaRunning
@@ -261,6 +292,10 @@ final class AppModel {
         WindowPrivacy.apply(hidden: settings.overlayHiddenFromScreenSharing)
 
         if settings.launchOverlayOnStart { showOverlay() }
+
+        // **Vor** dem Autostart: die neue Sitzung schreibt ihre eigene
+        // Rettungskopie, und gefragt werden soll nach der alten.
+        resolveFoundRescue()
 
         // Everything the user needs is now in place – start listening without
         // making them press anything.
@@ -498,6 +533,7 @@ final class AppModel {
                 abandonStartIntent(ifCurrent: intent)
                 return
             }
+            startRescueCopies()
             showOverlay()
         } catch is CancellationError {
             abandonStartIntent(ifCurrent: intent)
@@ -524,7 +560,160 @@ final class AppModel {
         sessionIntentEpoch &+= 1
         wantsSessionRunning = false
         captureReconciliationTask?.cancel()
+        stopRescueCopies()
         await coordinator.stop()
+        // Der Coordinator hat das Protokoll geschrieben, sofern der Nutzer das
+        // Mitschreiben erlaubt hat. Erst danach darf die Rettungskopie weg –
+        // und mit ihr der Anlass für die Rückfrage beim nächsten Start.
+        conversationIsArchived = true
+        SessionArchive.Rescue.clear()
+    }
+
+    // MARK: - Nicht gesicherte Äußerungen
+
+    /// Gibt es Äußerungen, die in keinem Protokoll stehen?
+    ///
+    /// Wer das Mitschreiben abgeschaltet hat, hat nichts zu sichern – dann gibt
+    /// es auch nichts zu fragen.
+    var hasUnsavedUtterances: Bool {
+        settings.storeTranscripts && !conversationIsArchived && !rows.isEmpty
+    }
+
+    enum UnsavedDecision { case save, discard, cancel }
+
+    /// Die Rückfrage beim geordneten Beenden.
+    ///
+    /// Menüleisten-App ohne Dock-Symbol: ohne `activate` erscheint der Hinweis
+    /// hinter allen anderen Fenstern, und das Beenden sieht wie ein Hänger aus.
+    /// Knapp gehalten, weil beim Abmelden oder Herunterfahren nur begrenzt Zeit
+    /// bleibt.
+    func askAboutUnsavedUtterances() -> UnsavedDecision {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Dieses Gespräch ist noch nicht gesichert."
+        alert.informativeText = """
+        \(rows.count == 1 ? "Eine Äußerung steht" : "\(rows.count) Äußerungen stehen") \
+        bisher in keinem Protokoll. Vor dem Beenden speichern?
+        """
+        alert.addButton(withTitle: "Speichern und beenden")
+        alert.addButton(withTitle: "Ohne Speichern beenden")
+        alert.addButton(withTitle: "Abbrechen")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return .save
+        case .alertSecondButtonReturn: return .discard
+        default: return .cancel
+        }
+    }
+
+    /// Beendet die Aufnahme, ohne ein Protokoll zu schreiben.
+    ///
+    /// `stop()` würde sichern – das ist hier gerade nicht gewollt. Deshalb der
+    /// unmittelbare Abbau der Audiokette, und die Rettungskopie verschwindet
+    /// mit: der Nutzer hat „ohne Speichern“ gesagt, und beim nächsten Start
+    /// soll ihn niemand nach demselben Gespräch noch einmal fragen.
+    func discardUnsavedUtterances() {
+        stopRescueCopies()
+        SessionArchive.Rescue.clear()
+        conversationIsArchived = true
+        wantsSessionRunning = false
+        coordinator.shutdownAudioNow()
+    }
+
+    // MARK: - Rettungskopie
+
+    /// Der Takt.
+    ///
+    /// Fünfzehn Sekunden: lang genug, dass die Datei nicht ständig neu
+    /// geschrieben wird – und kurz genug, dass ein Absturz höchstens die
+    /// Äußerungen der letzten Viertelminute kostet, also typischerweise einen
+    /// oder zwei Sätze. Das größte vorhandene Protokoll ist 36 KB; häufiger
+    /// schreiben würde nichts kosten, aber auch nichts bringen, denn zwischen
+    /// zwei Äußerungen ändert sich nichts.
+    private static let rescueInterval = Duration.seconds(15)
+
+    private func startRescueCopies() {
+        rescueTask?.cancel()
+        lastRescuedState = (-1, -1)
+        guard settings.storeTranscripts else { return }
+        rescueTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: AppModel.rescueInterval)
+                guard !Task.isCancelled, let self else { return }
+                self.writeRescueCopyIfNeeded()
+            }
+        }
+    }
+
+    private func stopRescueCopies() {
+        rescueTask?.cancel()
+        rescueTask = nil
+    }
+
+    /// Schreibt die Rettungskopie, wenn sich seit der letzten etwas geändert hat.
+    ///
+    /// Läuft auf einer eigenen Aufgabe und niemals aus einem Audio-Rückruf: der
+    /// Erkennungspfad darf hier nicht auf eine Platte warten. Das eigentliche
+    /// Schreiben geht zusätzlich vom MainActor herunter, damit die Oberfläche
+    /// nicht an der Datei hängt.
+    private func writeRescueCopyIfNeeded() {
+        guard settings.storeTranscripts else {
+            SessionArchive.Rescue.clear()
+            return
+        }
+        let state = (
+            rows: rows.count,
+            translated: rows.reduce(into: 0) { $0 += ($1.german == nil ? 0 : 1) }
+        )
+        guard state.rows > 0, state != lastRescuedState else { return }
+        lastRescuedState = state
+        let record = SessionArchive.record(
+            from: rows.map {
+                Utterance(
+                    id: $0.id, source: $0.source, original: $0.original,
+                    german: $0.german, startSeconds: 0, endSeconds: 0,
+                    createdAt: $0.timestamp
+                )
+            },
+            memory: memory,
+            sourceLanguage: settings.systemAudioLocale
+        )
+        Task.detached(priority: .utility) {
+            SessionArchive.Rescue.write(record)
+        }
+    }
+
+    /// Fragt nach einer beim Start gefundenen Rettungskopie.
+    ///
+    /// Sie kann nur daher kommen, dass der letzte Lauf nicht geordnet endete –
+    /// der geordnete Weg räumt sie weg. Gefragt wird genau einmal.
+    private func resolveFoundRescue() {
+        guard let record = foundRescue else { return }
+        foundRescue = nil
+        guard settings.storeTranscripts else {
+            SessionArchive.Rescue.clear()
+            return
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "AlfredHelp wurde beim letzten Mal unerwartet beendet."
+        alert.informativeText = """
+        Das Gespräch vom \(TranscriptMarkdown.heading(for: record)) speichern? \
+        \(record.entries.count == 1 ? "Eine Äußerung wurde" : "\(record.entries.count) Äußerungen wurden") \
+        mitgeschrieben.
+        """
+        alert.addButton(withTitle: "Speichern")
+        alert.addButton(withTitle: "Verwerfen")
+        if alert.runModal() == .alertFirstButtonReturn {
+            if let url = SessionArchive.Rescue.adopt(record) {
+                push(.info, "Gespräch nachträglich gesichert: \(url.lastPathComponent)")
+            } else {
+                push(.problem, "Das gerettete Gespräch ließ sich nicht sichern.")
+            }
+        } else {
+            SessionArchive.Rescue.clear()
+        }
     }
 
     /// Setzt zuerst die Pipeline-Grenze und leert danach die dazugehörige UI.
@@ -554,6 +743,11 @@ final class AppModel {
             memory = MemorySnapshot()
             recentAnswerLatencies.removeAll()
             conversationGeneration = generation
+            // Bewusst geleert: was der Nutzer selbst verworfen hat, ist keine
+            // ungesicherte Äußerung mehr, nach der beim Beenden gefragt wird.
+            conversationIsArchived = true
+            lastRescuedState = (-1, -1)
+            SessionArchive.Rescue.clear()
             let buffered = bufferedConversationEvents
                 .filter { $0.1 == generation }
             bufferedConversationEvents.removeAll()
@@ -952,6 +1146,8 @@ final class AppModel {
                 }
             }
             partials[utterance.source] = ""
+            // Ab hier steht etwas auf dem Schirm, das in keinem Protokoll steht.
+            conversationIsArchived = false
             rows.append(TranscriptRow(
                 id: utterance.id,
                 source: utterance.source,
@@ -962,6 +1158,10 @@ final class AppModel {
                 timestamp: utterance.createdAt
             ))
             if rows.count > maximumRows { rows.removeFirst(rows.count - maximumRows) }
+            // Die erste Äußerung einer Sitzung sofort, danach im Takt: sonst
+            // wäre genau der Anfang eines Gesprächs die eine Viertelminute
+            // ungeschützt, in der noch gar keine Kopie existiert.
+            if rescueTask != nil, lastRescuedState.rows < 0 { writeRescueCopyIfNeeded() }
 
         case .translation(let id, let german, let isFinal):
             guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
