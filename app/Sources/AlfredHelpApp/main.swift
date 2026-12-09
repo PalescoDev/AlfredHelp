@@ -21,6 +21,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Menu-bar app: no Dock icon, no window stealing focus from the call.
         NSApp.setActivationPolicy(.accessory)
 
+        // Vor allem anderen: hat ein früherer Lauf einen eigenen
+        // `ollama serve` als Waise hinterlassen? Das passiert, wenn AlfredHelp
+        // nicht geordnet ging – SIGKILL, Absturz, „Sofort beenden" –, denn
+        // dann läuft `applicationWillTerminate` nicht. Erkannt wird die Waise
+        // über PID *und* Startzeitpunkt aus dem Vermerk im
+        // Application-Support-Ordner; beendet wird sie hier nicht, sondern
+        // beim nächsten geordneten Abbau. Ohne diesen Schritt hielte sie Port
+        // 11434 für immer und gälte als fremdes Eigentum.
+        OllamaSupervisor.reclaimOrphanedServe()
+
         guard let model else { return }
         HotKeyCenter.shared.install(
             toggleSession: { model.toggleSession() },
@@ -65,7 +75,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Rückfalllage: hängt der Abbau – etwa weil ein Erkenner nicht
         // zurückkommt –, darf das Programm trotzdem nicht stehen bleiben.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+        //
+        // Zwölf Sekunden statt fünf, und das ist kein Großzügigkeitsgestus:
+        // `stopManagedOllama` wartet allein bis zu fünf Sekunden darauf, dass
+        // Ollama.app seine `llama-server`-Kinder abräumt, und `model.stop()`
+        // läuft davor. Mit fünf Sekunden hier wäre diese Notbremse regelmäßig
+        // *vor* dem Abbau fertig geworden – das Programm wäre mitten im
+        // Aufräumen gegangen, und genau dabei entsteht die verwaiste Instanz,
+        // die der Abbau verhindern soll.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
             self?.replyToTermination()
         }
         return .terminateLater
@@ -83,8 +101,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         model?.coordinator.shutdownAudioNow()
         // Der geordnete asynchrone Weg liegt oben. Kommt AppKit hierher, weil
-        // dessen Fünf-Sekunden-Notbremse ausgelöst hat, bleibt nur noch das
-        // idempotente Sofortsignal an einen eindeutig verwalteten Kindprozess.
+        // die Notbremse oben ausgelöst hat, bleibt nur noch das idempotente
+        // Sofortsignal an einen eindeutig verwalteten Kindprozess.
         OllamaSupervisor.signalManagedOllamaNow()
     }
 }
@@ -140,6 +158,9 @@ if let index = CommandLine.arguments.firstIndex(of: "--audio-watch") {
     let status = await AudioDiagnose.run()
     exit(status)
 } else if CommandLine.arguments.contains("--selftest") {
+    // Der Selbsttest startet denselben verwalteten Dienst und muss deshalb
+    // auch dieselbe Waise wiedererkennen können.
+    OllamaSupervisor.reclaimOrphanedServe()
     let status = await SelfTest.run()
     // Der Selftest kann denselben verwalteten `ollama serve`-Fallback starten
     // wie die App. Vor `exit` bekommt er deshalb denselben geordneten Abbau;

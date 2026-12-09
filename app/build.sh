@@ -70,6 +70,20 @@ if [ -z "$IDENTITY" ]; then
     if [ -n "$FINGERPRINT" ]; then
       IDENTITY="$FINGERPRINT"
       echo "  Signaturidentität: AlfredHelp Local Signing ($FINGERPRINT)"
+    elif security find-identity -v -p codesigning 2>/dev/null | grep -q "Apple Development"; then
+      # Dritte Stufe, zwischen der lokalen Identität und Ad-hoc. Ohne sie fiel
+      # das Skript auf einem Rechner mit Xcode-Entwicklerzertifikat, aber ohne
+      # „AlfredHelp Local Signing", direkt auf Ad-hoc – und dort stirbt die
+      # Freigabe für die Systemtonaufnahme bei jedem Neubau, weil macOS sie an
+      # den cdhash bindet. Ein Zertifikat ist in dieser Hinsicht besser als
+      # keines: die Anforderung lautet dann nicht mehr `cdhash`, und die
+      # Freigabe übersteht einen Neubau.
+      IDENTITY="$(security find-identity -v -p codesigning \
+        | grep "Apple Development" | head -1 | sed -E 's/.*"(.*)"/\1/')"
+      echo "  Signaturidentität: $IDENTITY"
+      echo "  Hinweis: Die TCC-Freigabe hängt damit am Zertifikat, nicht an der"
+      echo "  Prüfsumme – sie übersteht einen Neubau, ist aber an dieses"
+      echo "  Entwicklerzertifikat gebunden und mit seinem Ablauf weg."
     else
       IDENTITY="-"
       ADHOC=1
@@ -82,28 +96,39 @@ if [ "${CODE_SIGN_TIMESTAMP:-0}" = "1" ]; then
   TIMESTAMP_ARG="--timestamp"
 fi
 
-if [ "${CODE_SIGN_TIMESTAMP:-0}" = "1" ]; then
-  # Ein Release darf bei einem Fehler nicht auf eine schwächere Signatur
-  # zurückfallen: ohne Hardened Runtime und sicheren Zeitstempel lehnt Apple
-  # die anschließende Notarisierung ab.
-  codesign --force --deep \
-    --sign "$IDENTITY" \
-    --entitlements "$ROOT/Resources/AlfredHelp.entitlements" \
-    --options runtime \
-    "$TIMESTAMP_ARG" \
-    "$APP"
-else
-  codesign --force --deep \
-    --sign "$IDENTITY" \
-    --entitlements "$ROOT/Resources/AlfredHelp.entitlements" \
-    --options runtime \
-    "$TIMESTAMP_ARG" \
-    "$APP" 2>/dev/null || codesign --force --deep --sign "$IDENTITY" \
-    --entitlements "$ROOT/Resources/AlfredHelp.entitlements" "$APP"
-fi
+# Ein Bau darf bei einem Fehler nicht auf eine schwächere Signatur
+# zurückfallen. Früher stand hier `… 2>/dev/null || codesign … ` ohne
+# `--options runtime`: das verschluckte jede Begründung (gesperrter
+# Schlüsselbund, nicht zugreifbare Identität, abgelaufenes Zertifikat) und
+# erzeugte still ein Bündel ohne Hardened Runtime – während das Skript
+# „Fertig" meldete. Beim Release wäre das zusätzlich eine abgelehnte
+# Notarisierung. `--options runtime` ist deshalb unverhandelbar: schlägt das
+# Signieren fehl, bricht der Bau ab, und zwar mit der echten `codesign`-Ausgabe.
+codesign --force --deep \
+  --sign "$IDENTITY" \
+  --entitlements "$ROOT/Resources/AlfredHelp.entitlements" \
+  --options runtime \
+  "$TIMESTAMP_ARG" \
+  "$APP"
 
 echo "▸ Prüfe …"
 codesign --verify --verbose=1 "$APP" 2>&1 | sed 's/^/  /'
+
+# `--verify` bestätigt nur eine heile Signatur, nicht die verlangten Optionen –
+# genau daran fiel der stille Ausweichaufruf oben nicht auf. Gelesen wird
+# deshalb das Flags-Feld: Hardened Runtime ist Bit 0x10000, und `codesign`
+# schreibt es als `flags=0x10000(runtime)` auf die `CodeDirectory`-Zeile –
+# nicht auf eine eigene Zeile, weshalb hier nach `CodeDirectory` gesucht wird.
+RUNTIME_FLAGS="$(codesign --display --verbose=2 "$APP" 2>&1 \
+  | grep -E '^CodeDirectory ' | sed -E 's/.*(flags=[^ ]*).*/\1/' || true)"
+echo "  $RUNTIME_FLAGS"
+if ! printf '%s' "$RUNTIME_FLAGS" | grep -q "runtime"; then
+  echo "✗ Die Signatur hat kein Hardened-Runtime-Bit: ${RUNTIME_FLAGS:-kein flags-Feld}" >&2
+  echo "  Erwartet wird ein 'runtime' in den Flags. Ohne Hardened Runtime laufen" >&2
+  echo "  die Rechte aus AlfredHelp.entitlements nicht, und eine Notarisierung" >&2
+  echo "  würde Apple ablehnen." >&2
+  exit 1
+fi
 
 if [ "$ADHOC" = "1" ]; then
   cat <<'WARN'

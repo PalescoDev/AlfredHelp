@@ -14,9 +14,14 @@ jobs:
   test:
     name: Bauen und testen
     # AlfredHelp verlangt das macOS-26-SDK (app/Package.swift: platforms .macOS("26.0")).
-    # Sobald GitHub ein festes Abbild dafür anbietet, gehört es hier eingetragen
-    # statt `latest` – „latest" wandert und bricht den Lauf ohne Vorwarnung.
-    runs-on: macos-latest
+    # Deshalb steht hier das feste Abbild `macos-26` und nicht `macos-latest`:
+    # „latest" wandert, und ein Wechsel auf das nächste Hauptabbild bricht den
+    # Lauf ohne Vorwarnung. Der Preis des festen Eintrags ist Pflege – GitHub
+    # legt alte Abbilder irgendwann still (angekündigt in `actions/runner-images`),
+    # und dann muss diese Zeile von Hand nachgezogen werden. Genau dafür gibt es
+    # den zweiten, nicht blockierenden Auftrag `vorschau` unten: er läuft auf
+    # `macos-latest` und zeigt ein kommendes Abbild, bevor es hier Pflicht wird.
+    runs-on: macos-26
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -25,14 +30,27 @@ jobs:
       # scheitern – mit einem Satz, der es erklärt. Ohne diese Stufe endet der
       # Lauf erst viel später an einem SDK-Fehler, dem man nicht ansieht,
       # woran es lag.
-      - name: Werkzeuge zeigen und macOS-Fassung prüfen
+      #
+      # Gemessen wird die **SDK**-Fassung, nicht die des Betriebssystems:
+      # `platforms: [.macOS("26.0")]` in app/Package.swift ist eine Anforderung
+      # an das SDK. Die beiden Zahlen gehen auseinander – ein Abbild kann
+      # macOS 27 fahren und ein älteres SDK ausgewählt haben, und dann hätte
+      # ein `sw_vers`-Riegel durchgewinkt und der Lauf wäre später an genau der
+      # SDK-Meldung gescheitert, die dieser Riegel abfangen soll.
+      - name: Werkzeuge zeigen und SDK-Fassung prüfen
         run: |
           sw_vers
           xcodebuild -version || true
           swift --version
-          MAJOR="$(sw_vers -productVersion | cut -d. -f1)"
+          SDK="$(xcrun --show-sdk-version --sdk macosx)"
+          echo "macOS-SDK: $SDK"
+          MAJOR="${SDK%%.*}"
+          # Eine nicht-numerische Hauptfassung (leere oder unerwartete Ausgabe
+          # von `xcrun`) muss scheitern, nicht durchwinken: `[ x -lt 26 ]`
+          # liefert Status 2, und ein `if` würde das als „nicht kleiner" lesen.
+          case "$MAJOR" in ''|*[!0-9]*) MAJOR=0 ;; esac
           if [ "$MAJOR" -lt 26 ]; then
-            echo "::error::AlfredHelp verlangt das macOS-26-SDK (app/Package.swift: platforms .macOS(\"26.0\")). Der Läufer hat macOS $(sw_vers -productVersion). Wenn GitHub ein festes macOS-26-Abbild anbietet, hier statt 'macos-latest' eintragen."
+            echo "::error::AlfredHelp verlangt das macOS-26-SDK (app/Package.swift: platforms .macOS(\"26.0\")). Das ausgewählte SDK ist $SDK (Läufer-Abbild: macOS $(sw_vers -productVersion)). Entweder ein neueres 'runs-on'-Abbild eintragen oder im Abbild ein passendes Xcode auswählen."
             exit 1
           fi
 
@@ -80,3 +98,25 @@ jobs:
           name: AlfredHelp-app-${{ github.sha }}
           path: app/dist/
           retention-days: 14
+
+  # Blickt auf das Abbild, das `macos-latest` gerade bezeichnet – ohne den Lauf
+  # rot zu machen. Zweck: wandert `latest` auf ein neues Hauptabbild, soll das
+  # hier sichtbar werden, solange der Hauptauftrag auf `macos-26` noch grün ist.
+  # `continue-on-error` statt eines zweiten Pflichtauftrags, weil ein kommendes
+  # Abbild regelmäßig an Dingen scheitert, die AlfredHelp nicht zu vertreten hat.
+  vorschau:
+    name: Vorschau auf das kommende Läufer-Abbild (nicht blockierend)
+    runs-on: macos-latest
+    continue-on-error: true
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Abbild und SDK melden
+        run: |
+          sw_vers
+          swift --version
+          echo "macOS-SDK: $(xcrun --show-sdk-version --sdk macosx)"
+
+      - name: Bauen und testen
+        run: cd app && swift build -Xswiftc -warnings-as-errors && swift test

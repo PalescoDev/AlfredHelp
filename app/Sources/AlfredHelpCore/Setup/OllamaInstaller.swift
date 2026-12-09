@@ -39,6 +39,17 @@ public enum OllamaInstaller {
         }
     }
 
+    /// Was ein Installationslauf hinterlassen hat.
+    public struct Outcome: Sendable, Equatable {
+        /// Wo das einsatzbereite Bündel jetzt liegt.
+        public var location: URL
+        /// Ein verdrängtes, aber gültiges fremdes Bündel, das stehen gelassen
+        /// wurde. `nil` heißt: es gab keines, oder es war eine Ruine.
+        public var keptDisplaced: URL?
+        /// Es war schon alles da – es wurde nichts geladen und nichts ersetzt.
+        public var wasAlreadyInstalled = false
+    }
+
     public enum InstallError: LocalizedError, Equatable {
         case downloadFailed(String)
         case unpackFailed(String)
@@ -48,6 +59,9 @@ public enum OllamaInstaller {
         case notNotarized(String)
         case noWritableLocation
         case moveFailed(String)
+        /// `purpose` benennt, wofür der Platz fehlt – die Meldung dient dem
+        /// Nutzer, und „2 GB fehlen" ohne „wofür" ist keine Handlungsanweisung.
+        case notEnoughSpace(needed: Int64, available: Int64, purpose: String)
 
         public var errorDescription: String? {
             switch self {
@@ -62,11 +76,26 @@ public enum OllamaInstaller {
             case .unexpectedPublisher(let detail):
                 return "Das geladene Ollama stammt nicht vom Hersteller (\(detail)). Es wurde verworfen."
             case .notNotarized(let detail):
-                return "Das geladene Ollama wurde von macOS nicht als notarisiert akzeptiert (\(detail)). Es wurde verworfen."
+                // Der häufigste harmlose Grund ist eine fehlende
+                // Internetverbindung: macOS fragt das Notarisierungsticket
+                // beim Apple-Dienst nach, wenn es nicht im Bündel geheftet
+                // ist. Deshalb steht hier ein Schritt, den der Nutzer tun
+                // kann, und nicht nur ein Befund.
+                return "Das geladene Ollama wurde von macOS nicht als notarisiert"
+                    + " akzeptiert (\(detail)). Es wurde verworfen."
+                    + " Prüfen Sie die Internetverbindung und starten Sie die"
+                    + " Einrichtung in den Einstellungen erneut. Bleibt es dabei,"
+                    + " installieren Sie Ollama von ollama.com selbst –"
+                    + " AlfredHelp benutzt dann Ihre Installation."
             case .noWritableLocation:
                 return "Weder „/Programme“ noch der eigene Programme-Ordner ließen sich beschreiben."
             case .moveFailed(let detail):
                 return "Ollama ließ sich nicht ablegen: \(detail)"
+            case .notEnoughSpace(let needed, let available, let purpose):
+                return "Auf der Festplatte sind nur noch \(byteText(available)) frei,"
+                    + " für \(purpose) werden \(byteText(needed)) gebraucht."
+                    + " Machen Sie Platz und starten Sie die Einrichtung in den"
+                    + " Einstellungen erneut."
             }
         }
     }
@@ -80,7 +109,7 @@ public enum OllamaInstaller {
     @discardableResult
     public static func install(
         progress: @escaping @Sendable (Progress) -> Void
-    ) async throws -> URL {
+    ) async throws -> Outcome {
         let workspace = FileManager.default.temporaryDirectory
             .appendingPathComponent("AlfredHelp-Ollama-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
@@ -88,12 +117,43 @@ public enum OllamaInstaller {
 
         let archive = workspace.appendingPathComponent("Ollama-darwin.zip")
 
+        // 0. Rest eines abgestürzten Laufs einsammeln – vor allem anderen.
+        //    Stirbt der Prozess zwischen „beiseitelegen" und „neues ablegen",
+        //    hat der Nutzer kein `Ollama.app` mehr, sondern nur den
+        //    Zwischennamen. Früher trug der eine Zufallskennung und war damit
+        //    für immer verloren; jetzt ist er fest und wird hier zurückgeholt,
+        //    statt mehrere Gigabyte neu zu laden.
+        if let recovered = recoverDisplacedBundle() {
+            progress(Progress(text: "Ollama ist installiert.", fraction: 1.0))
+            return Outcome(location: recovered, wasAlreadyInstalled: true)
+        }
+
+        // 0. Platz. Erst fragen, dann minutenlang laden.
+        try checkSpace(
+            needed: requiredInstallBytes, at: workspace,
+            purpose: "die Installation von Ollama"
+        )
+
         // 1. Laden. Der zweite Ort ist der Ausweichweg, nicht die Regel.
         var lastError: Error?
         var loaded = false
         for source in sources {
             do {
-                try await download(source, to: archive) { fraction, written, total in
+                try await download(
+                    source,
+                    to: archive,
+                    waiting: {
+                        // `waitsForConnectivity` lässt `URLSession` auf ein Netz
+                        // warten, statt zu scheitern. Ohne diese Meldung stand
+                        // der Balken dabei stumm bei null – bis zur
+                        // Ressourcenfrist. Wer das sieht, hält die App für
+                        // hängengeblieben.
+                        progress(Progress(
+                            text: "Wartet auf eine Internetverbindung …",
+                            fraction: -1
+                        ))
+                    }
+                ) { fraction, written, total in
                     progress(Progress(
                         text: total > 0
                             ? "Ollama wird geladen – \(byteText(written)) von \(byteText(total))"
@@ -136,6 +196,21 @@ public enum OllamaInstaller {
         progress(Progress(text: "Ollama wird abgelegt …", fraction: 0.96))
         let destination = try installLocation()
 
+        // Zwischen der Prüfung des Aufrufers (`isInstalledAnywhere`) und diesem
+        // Punkt lag ein mehrminütiger Download. Genau in diesen Minuten
+        // installiert ein ungeduldiger Nutzer Ollama gern selbst – das ist der
+        // naheliegende Reflex, wenn ein Balken lange steht. Deshalb wird hier
+        // noch einmal gefragt: liegt am Ziel inzwischen ein Bündel, das die
+        // Herkunftsprüfung besteht, wird es nicht angefasst. Das geladene
+        // Archiv wandert mit dem Arbeitsordner in den Müll.
+        let manager = FileManager.default
+        if manager.fileExists(atPath: destination.path),
+           (try? verify(destination)) != nil {
+            Log.ollama.info("Am Ziel liegt bereits ein gültiges Ollama – nichts verdrängt")
+            progress(Progress(text: "Ollama ist installiert.", fraction: 1.0))
+            return Outcome(location: destination, wasAlreadyInstalled: true)
+        }
+
         // Was am Zielort liegt, ist aller Voraussicht nach eine Ruine – sonst
         // hätte der Aufrufer gar nicht erst installiert. „Aller Voraussicht
         // nach" ist aber keine Grundlage, um es zu löschen: `installLocation()`
@@ -144,12 +219,12 @@ public enum OllamaInstaller {
         // weggeworfen, wenn das Verschieben wirklich geklappt hat. Scheitert es
         // – volle Platte, gesperrte Datei –, kommt das Alte zurück, statt dass
         // der Nutzer am Ende gar kein Ollama mehr hat.
-        let manager = FileManager.default
         var displaced: URL?
         if manager.fileExists(atPath: destination.path) {
-            let aside = destination
-                .deletingLastPathComponent()
-                .appendingPathComponent("Ollama.app.ersetzt-\(UUID().uuidString)")
+            let aside = displacedLocation(for: destination)
+            // Ein Rest von einem früheren, abgestürzten Lauf steht im Weg.
+            // Er ist per Definition älter als das, was gerade am Ziel liegt.
+            try? manager.removeItem(at: aside)
             do {
                 try manager.moveItem(at: destination, to: aside)
                 displaced = aside
@@ -166,7 +241,21 @@ public enum OllamaInstaller {
             }
             throw InstallError.moveFailed(error.localizedDescription)
         }
-        if let displaced { try? manager.removeItem(at: displaced) }
+
+        // Das Verdrängte wird nur dann weggeworfen, wenn es die
+        // Herkunftsprüfung **nicht** besteht – dann ist es die Ruine, von der
+        // der Aufrufer ausgegangen ist. Alles andere ist fremdes Eigentum, in
+        // dem Daten liegen können; vorher löschte diese Zeile es
+        // bedingungslos. Stehenbleiben kostet Platz, und das wird gemeldet.
+        var keptDisplaced: URL?
+        if let displaced {
+            if (try? verify(displaced)) == nil {
+                try? manager.removeItem(at: displaced)
+            } else {
+                keptDisplaced = displaced
+                Log.ollama.info("Verdrängtes, gültiges Ollama bleibt unter \(displaced.lastPathComponent, privacy: .public) liegen")
+            }
+        }
 
         // Der Quarantäne-Merker führt beim Start zum Gatekeeper-Dialog. Er wird
         // erst hier entfernt – nachdem Entwickler-ID-Signatur und Team-Kennung
@@ -176,7 +265,59 @@ public enum OllamaInstaller {
 
         progress(Progress(text: "Ollama ist installiert.", fraction: 1.0))
         Log.ollama.info("Ollama nach \(destination.path, privacy: .public) installiert")
-        return destination
+        return Outcome(location: destination, keptDisplaced: keptDisplaced)
+    }
+
+    // MARK: - Beiseitegelegtes
+
+    /// Fester Zwischenname für ein verdrängtes Bündel.
+    ///
+    /// Fest, nicht mit Zufallskennung: nur ein Name, den dieser Code auch beim
+    /// nächsten Start wieder bildet, lässt sich nach einem Absturz
+    /// wiederfinden. Der alte `Ollama.app.ersetzt-<uuid>` war in dem Moment
+    /// unauffindbar, in dem der Prozess starb – kein Suchpfad des Supervisors
+    /// kennt ihn, und niemand sammelt ihn je wieder ein.
+    static let displacedBundleName = "Ollama.app.alfredhelp-ersetzt"
+
+    static func displacedLocation(for destination: URL) -> URL {
+        destination
+            .deletingLastPathComponent()
+            .appendingPathComponent(displacedBundleName)
+    }
+
+    /// Schiebt einen liegengebliebenen Rest zurück, wenn am Ziel nichts liegt.
+    ///
+    /// Gibt den zurückgeschobenen Ort nur zurück, wenn er die
+    /// Herkunftsprüfung besteht – ein kaputter Rest wird nicht als Erfolg
+    /// ausgegeben, sondern bleibt liegen und der normale Lauf übernimmt.
+    /// Geprüft werden alle Orte, an die installiert werden kann, nicht nur der
+    /// gerade beschreibbare: der Rest kann aus einem Lauf mit anderen Rechten
+    /// stammen.
+    @discardableResult
+    static func recoverDisplacedBundle(
+        candidates: [String] = OllamaSupervisor.applicationPaths,
+        manager: FileManager = .default,
+        verifier: (URL) throws -> Void = verify
+    ) -> URL? {
+        for path in candidates {
+            let destination = URL(fileURLWithPath: path)
+            let aside = displacedLocation(for: destination)
+            guard manager.fileExists(atPath: aside.path),
+                  !manager.fileExists(atPath: destination.path) else { continue }
+            do {
+                try manager.moveItem(at: aside, to: destination)
+            } catch {
+                Log.ollama.error("Rest \(aside.lastPathComponent, privacy: .public) ließ sich nicht zurückschieben: \(error.localizedDescription, privacy: .public)")
+                continue
+            }
+            guard (try? verifier(destination)) != nil else {
+                Log.ollama.error("Zurückgeschobener Rest besteht die Herkunftsprüfung nicht – es wird neu geladen")
+                continue
+            }
+            Log.ollama.info("Beiseitegelegtes Ollama nach \(destination.path, privacy: .public) zurückgeschoben")
+            return destination
+        }
+        return nil
     }
 
     // MARK: - Prüfung
@@ -223,9 +364,40 @@ public enum OllamaInstaller {
         }
     }
 
+    /// Die Anforderung, die das Notarisierungsticket nachweist.
+    ///
+    /// `notarized` ist ein Schlüsselwort der Anforderungssprache; `codesign`
+    /// wertet es über denselben Systemdienst aus, den auch Gatekeeper fragt.
+    /// Nachgemessen auf dem Entwicklungsrechner: gegen
+    /// `/Applications/Ollama.app` endet der Aufruf mit Status 0, gegen das
+    /// lokal signierte `dist/AlfredHelp.app` mit Status 3 und „code failed to
+    /// satisfy specified code requirement(s)".
+    static let notarizationRequirement = "=anchor apple generic and notarized"
+
     /// Lässt Gatekeeper die Developer-ID- und Notarisierungsrichtlinie
     /// anwenden. Erst wenn auch diese Prüfung besteht, darf die Quarantäne
     /// entfernt werden; eine gültige Herstellersignatur allein genügt nicht.
+    ///
+    /// Hier stand früher nach `spctl` ein zwingendes
+    /// `/usr/bin/stapler validate`. Das machte die Ersteinrichtung auf jedem
+    /// fremden Mac unmöglich – also genau dort, wo sie gebraucht wird:
+    /// `/usr/bin/stapler` ist kein Systemwerkzeug, sondern ein
+    /// `libxcselect`-Platzhalter aus der Xcode-Werkzeugfamilie
+    /// (`find /usr/bin -samefile /usr/bin/stapler` liefert `xcodebuild`,
+    /// `actool`, `ibtool`, `xed` …). Ohne vollständiges Xcode antwortet er mit
+    /// „tool 'stapler' requires Xcode" und Status ≠ 0 – nachgefahren mit
+    /// `DEVELOPER_DIR=/Library/Developer/CommandLineTools`. Auf dem Zielrechner
+    /// ist gar kein Entwicklerpfad gesetzt. Ergebnis war in jedem Fall
+    /// `InstallError.notNotarized`, und `DependencySetup.run` brach in
+    /// Schritt 1 ab.
+    ///
+    /// `stapler` wird deshalb überhaupt nicht mehr aufgerufen – auch nicht
+    /// „falls vorhanden": ein über `libxcselect` vermitteltes Werkzeug ohne
+    /// Entwicklerpfad kann die Nachfrage nach den Befehlszeilenwerkzeugen
+    /// auslösen, und ein Systemdialog mitten in der Ersteinrichtung ist das
+    /// Letzte, was hier passieren soll. Den unabhängigen Ticketnachweis
+    /// liefert stattdessen `codesign` mit der Anforderung `notarized`, einem
+    /// echten Systembinary ohne jede Entwicklerinstallation.
     static func verifyNotarization(
         _ bundle: URL,
         runner: (String, [String]) -> ShellResult = shell
@@ -238,16 +410,20 @@ public enum OllamaInstaller {
                 assessment.output.isEmpty ? "Gatekeeper-Status \(assessment.status)" : assessment.output
             )
         }
-        // `spctl` kann lokale Ausnahmen berücksichtigen. Das im Bundle
-        // geheftete Apple-Ticket ist der unabhängige Nachweis, dass exakt
-        // dieses Artefakt notarisiert wurde und später auch offline startet.
-        // macOS 26 ships stapler as a system tool. Calling it through xcrun
-        // would unnecessarily require a selected Xcode/CLT developer path on
-        // an otherwise ordinary end-user Mac.
-        let ticket = runner("/usr/bin/stapler", ["validate", bundle.path])
+        // Beide Prüfungen, nicht nur eine: `spctl` kann lokale Ausnahmen
+        // berücksichtigen (`spctl --add`), die Anforderung `notarized` nicht.
+        // Sie ist der unabhängige Nachweis, dass exakt dieses Artefakt
+        // notarisiert ist.
+        let ticket = runner("/usr/bin/codesign", [
+            "--verify", "--strict",
+            "-R", notarizationRequirement,
+            bundle.path
+        ])
         guard ticket.status == 0 else {
             throw InstallError.notNotarized(
-                ticket.output.isEmpty ? "Notarisierungsticket fehlt" : ticket.output
+                ticket.output.isEmpty
+                    ? "kein Notarisierungsticket (codesign-Status \(ticket.status))"
+                    : ticket.output
             )
         }
     }
@@ -332,6 +508,63 @@ public enum OllamaInstaller {
         )
     }
 
+    // MARK: - Platz
+
+    /// Was die Installation an Platz braucht.
+    ///
+    /// Gemessen am installierten Bündel auf dem Entwicklungsrechner:
+    /// `/Applications/Ollama.app` sind 708 MB. Gleichzeitig liegen im
+    /// Temp-Ordner das Archiv (komprimiert, gut 400 MB) **und** das entpackte
+    /// Bündel – das Verschieben nach `/Applications` ist danach ein reines
+    /// Umbenennen auf demselben Volume und kostet nichts mehr. Macht in der
+    /// Spitze rund 1,2 GB; 2 GB lassen Luft für eine gewachsene Fassung und
+    /// dafür, dass macOS auf einem randvollen Volume selbst nicht mehr
+    /// arbeitsfähig ist.
+    public static let requiredInstallBytes: Int64 = 2 * 1_000_000_000
+
+    /// Freier Platz auf dem Volume, auf dem `url` liegt – oder liegen würde.
+    ///
+    /// `volumeAvailableCapacityForImportantUsageKey` statt
+    /// `volumeAvailableCapacityKey`: der schlichte Wert zählt den Platz nicht
+    /// mit, den macOS durch das Wegräumen löschbarer Zwischenstände noch
+    /// freimachen würde, und meldet damit Mangel, wo keiner ist. Der Pfad muss
+    /// existieren, deshalb wird bis zum ersten vorhandenen Elternordner
+    /// hochgelaufen.
+    static func availableBytes(at url: URL) -> Int64? {
+        let manager = FileManager.default
+        var probe = url.standardizedFileURL
+        while !manager.fileExists(atPath: probe.path) {
+            let parent = probe.deletingLastPathComponent()
+            guard parent.path != probe.path else { return nil }
+            probe = parent
+        }
+        guard let capacity = try? probe.resourceValues(
+            forKeys: [.volumeAvailableCapacityForImportantUsageKey]
+        ).volumeAvailableCapacityForImportantUsage else { return nil }
+        return Int64(capacity)
+    }
+
+    /// Wirft, wenn der Platz vorne und hinten nicht reicht.
+    ///
+    /// Bewusst *vor* dem Download: eine volle Platte lässt den Download sonst
+    /// erst nach Minuten mit einer Meldung sterben, die dem Nutzer nichts sagt
+    /// („Die Datei konnte nicht geschrieben werden"). Lässt sich die Kapazität
+    /// nicht lesen, wird nicht blockiert – eine unbeantwortbare Frage ist kein
+    /// Grund, die Einrichtung zu verweigern.
+    static func checkSpace(
+        needed: Int64,
+        at url: URL,
+        purpose: String,
+        available: (URL) -> Int64? = availableBytes
+    ) throws {
+        guard let free = available(url) else { return }
+        guard free >= needed else {
+            throw InstallError.notEnoughSpace(
+                needed: needed, available: free, purpose: purpose
+            )
+        }
+    }
+
     static func byteText(_ bytes: Int64) -> String {
         let formatter = ByteCountFormatter()
         formatter.allowedUnits = [.useMB, .useGB]
@@ -344,14 +577,24 @@ public enum OllamaInstaller {
     private static func download(
         _ url: URL,
         to destination: URL,
+        waiting: @escaping @Sendable () -> Void,
         progress: @escaping @Sendable (Double, Int64, Int64) -> Void
     ) async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 60
-        configuration.timeoutIntervalForResource = 3600
+        // Vorher eine Stunde. Das ist keine Frist, sondern eine Ewigkeit: Wer
+        // ohne Netz startet, sah bis zu sechzig Minuten einen Balken bei null,
+        // ohne Fehlermeldung. Eine Viertelstunde reicht für das Archiv (gut
+        // 400 MB) selbst bei 0,5 MB/s und ist eine Zeit, in der ein Mensch
+        // noch wartet statt die App für kaputt zu halten.
+        configuration.timeoutIntervalForResource = 900
+        // Bleibt an – aber nur, weil der Nutzer jetzt sieht, worauf gewartet
+        // wird (siehe `waiting`). Ohne diese Meldung wäre `false` richtiger.
         configuration.waitsForConnectivity = true
 
-        let delegate = DownloadDelegate(destination: destination, progress: progress)
+        let delegate = DownloadDelegate(
+            destination: destination, waiting: waiting, progress: progress
+        )
         let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
 
@@ -378,14 +621,26 @@ private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unc
 
     private let destination: URL
     private let onProgress: @Sendable (Double, Int64, Int64) -> Void
+    private let onWaiting: @Sendable () -> Void
     private let lock = NSLock()
     private var continuation: CheckedContinuation<Void, Error>?
     private var pending: Result<Void, Error>?
     private var settled = false
 
-    init(destination: URL, progress: @escaping @Sendable (Double, Int64, Int64) -> Void) {
+    init(
+        destination: URL,
+        waiting: @escaping @Sendable () -> Void,
+        progress: @escaping @Sendable (Double, Int64, Int64) -> Void
+    ) {
         self.destination = destination
+        self.onWaiting = waiting
         self.onProgress = progress
+    }
+
+    /// `URLSession` meldet hierüber, dass sie wegen `waitsForConnectivity` auf
+    /// ein Netz wartet, statt den Versuch aufzugeben.
+    func urlSession(_ session: URLSession, taskIsWaitingForConnectivity task: URLSessionTask) {
+        onWaiting()
     }
 
     func attach(_ continuation: CheckedContinuation<Void, Error>) {
