@@ -174,6 +174,9 @@ final class AppModel {
     /// Stand der letzten geschriebenen Rettungskopie – gleicher Stand, kein
     /// erneutes Schreiben.
     private var lastRescuedState: (rows: Int, translated: Int) = (-1, -1)
+    /// Der laufende Gliederungsauftrag. Hält niemanden auf; steht hier nur,
+    /// damit ein neuer Auftrag den alten ersetzt.
+    private var outlineTask: Task<Void, Never>?
     /// Eine beim Start gefundene Rettungskopie, noch unbeantwortet.
     private var foundRescue: SessionArchive.Record?
     private var conversationGeneration: UInt64 = 0
@@ -567,6 +570,50 @@ final class AppModel {
         // und mit ihr der Anlass für die Rückfrage beim nächsten Start.
         conversationIsArchived = true
         SessionArchive.Rescue.clear()
+        // Zum Schluss und unverbunden: das Gliedern läuft in einer eigenen
+        // Aufgabe weiter, `stop()` kehrt sofort zurück.
+        outlineLastSavedSession()
+    }
+
+    // MARK: - Themengliederung
+
+    /// Lässt das lokale Modell das gerade gesicherte Gespräch nach Themen
+    /// gliedern – ohne das Beenden aufzuhalten.
+    ///
+    /// Die Reihenfolge ist Absicht und nicht umstellbar: erst ist das JSON
+    /// geschrieben, dann wird gegliedert, dann die Markdown-Datei neu erzeugt.
+    /// Das Protokoll hängt damit an keinem Modellaufruf. Scheitert das
+    /// Gliedern, bleibt die Datei chronologisch, und niemand merkt mehr davon
+    /// als eine Zeile im Systemprotokoll.
+    ///
+    /// Gefragt wird **einmal** je Gespräch, und das Ergebnis wandert ins JSON.
+    /// `rebuild` fragt nie selbst: es erzeugt die ganze Datei bei jedem
+    /// Speichern neu, und ein Modellaufruf je Gespräch und Lauf wäre nach
+    /// zwanzig Gesprächen unbenutzbar – und die Einteilung änderte sich bei
+    /// jedem Mal.
+    private func outlineLastSavedSession() {
+        guard settings.storeTranscripts, ollamaReachable else { return }
+        guard let url = SessionArchive.lastSaved else { return }
+
+        // Das Antwortmodell, nicht das Schnellmodell. Zwei Gründe: Hier zählt
+        // Urteilskraft, nicht Geschwindigkeit – es wartet niemand. Und das
+        // Fenster: `contextTokens(forModel:)` gibt dem Antwortmodell das große,
+        // dem Hilfsmodell nur 4096 Token, womit ein ganzes Gespräch gar nicht
+        // erst hineinpasst. Dieselbe Funktion liefert auch die Größe, mit der
+        // das Modell ohnehin geladen ist – ein zweiter Wert für dasselbe Modell
+        // kostet bei Ollama ein vollständiges Neuladen.
+        let model = settings.qualityModel
+        guard !model.isEmpty else { return }
+        let numCtx = settings.contextTokens(forModel: model)
+        let outliner = TranscriptOutliner(client: coordinator.client)
+
+        outlineTask = Task.detached(priority: .utility) {
+            guard let record = SessionArchive.read(url) else { return }
+            guard let outline = await outliner.outline(
+                for: record, model: model, numCtx: numCtx
+            ) else { return }
+            SessionArchive.attachOutline(outline, to: url)
+        }
     }
 
     // MARK: - Nicht gesicherte Äußerungen
@@ -708,6 +755,9 @@ final class AppModel {
         if alert.runModal() == .alertFirstButtonReturn {
             if let url = SessionArchive.Rescue.adopt(record) {
                 push(.info, "Gespräch nachträglich gesichert: \(url.lastPathComponent)")
+                // Ein gerettetes Gespräch ist ein Gespräch wie jedes andere und
+                // bekommt dieselbe Gliederung.
+                outlineLastSavedSession()
             } else {
                 push(.problem, "Das gerettete Gespräch ließ sich nicht sichern.")
             }

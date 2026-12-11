@@ -109,6 +109,26 @@ public enum TranscriptMarkdown {
             ""
         ]
 
+        // Einmal, im Kopf, und nur wenn es zutrifft: der Nutzer soll nie im
+        // Zweifel sein, was von ihm und was von der Maschine ist. Die Sätze
+        // stehen so da, wie sie gesprochen wurden; eingeteilt hat sie ein
+        // Modell, das auf diesem Mac läuft.
+        let groupingModels = Set(
+            records.compactMap { usableOutline(for: $0)?.model }
+        ).sorted()
+        if !groupingModels.isEmpty {
+            lines.append(
+                """
+                > **Zur Einteilung in Themen:** Die Überschriften der Abschnitte \
+                stammen vom lokalen Modell \(groupingModels.joined(separator: " bzw. ")). \
+                Die Äußerungen selbst sind unverändert – das Modell hat sie nur \
+                zugeordnet, nicht umformuliert und nichts hinzugefügt. Gespräche \
+                ohne Abschnitte stehen in der Reihenfolge, in der sie gesprochen wurden.
+                """
+            )
+            lines.append("")
+        }
+
         guard !records.isEmpty else {
             lines.append("---")
             lines.append("")
@@ -127,6 +147,18 @@ public enum TranscriptMarkdown {
         lines.append("_Erstellt mit \(Branding.signature) – vollständig lokal._")
         lines.append("")
         return lines.joined(separator: "\n")
+    }
+
+    /// Die Gliederung, aber nur wenn sie noch zu den Äußerungen passt.
+    ///
+    /// Geprüft wird auch hier, nicht nur beim Erzeugen: die JSON-Datei kann von
+    /// Hand geändert worden sein, und eine Gliederung, deren Nummern nicht mehr
+    /// stimmen, würde Äußerungen verschlucken oder doppelt zeigen. Im Zweifel
+    /// chronologisch.
+    static func usableOutline(for record: SessionArchive.Record) -> TranscriptOutline? {
+        guard let outline = record.outline,
+              outline.matches(entryCount: record.entries.count) else { return nil }
+        return outline
     }
 
     private static func section(for record: SessionArchive.Record) -> [String] {
@@ -153,9 +185,31 @@ public enum TranscriptMarkdown {
             return lines
         }
 
-        lines.append("### Gespräch")
-        lines.append("")
-        for entry in record.entries {
+        guard let outline = usableOutline(for: record) else {
+            lines.append("### Gespräch")
+            lines.append("")
+            lines.append(contentsOf: utteranceLines(record.entries))
+            return lines
+        }
+
+        for (index, part) in outline.sections.enumerated() {
+            // Die Überschrift ist Modelltext und wird wie gesprochener Text
+            // maskiert – ein „#“ darin darf die Gliederung nicht zerlegen.
+            lines.append("### \(index + 1). \(escaped(part.title))")
+            lines.append("")
+            // Über die Nummern aus den echten Äußerungen – das ist der Punkt
+            // der ganzen Konstruktion. Das Modell hat Zahlen geliefert, keinen
+            // Text, und was hier steht, stand schon im Protokoll.
+            lines.append(contentsOf: utteranceLines(
+                part.entries.map { record.entries[$0 - 1] }
+            ))
+        }
+        return lines
+    }
+
+    private static func utteranceLines(_ entries: [SessionArchive.Entry]) -> [String] {
+        var lines: [String] = []
+        for entry in entries {
             lines.append(
                 "**\(shortTime(entry.time)) · \(escaped(entry.speaker))**  "
             )

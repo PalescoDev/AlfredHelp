@@ -21,10 +21,21 @@ public struct SessionArchive: Sendable {
         public let summary: String
         public let keyPoints: [String]
         public let openPoints: [String]
+        /// Die Themengliederung, wenn das lokale Modell eine geliefert hat, die
+        /// der Prüfung standhielt. Optional und nachträglich eingetragen: das
+        /// Gespräch ist schon gesichert, bevor gegliedert wird.
+        public var outline: TranscriptOutline?
 
         enum CodingKeys: String, CodingKey {
             case erstelltMit, startedAt, endedAt, sourceLanguage
-            case entries, summary, keyPoints, openPoints
+            case entries, summary, keyPoints, openPoints, outline
+        }
+
+        /// Dasselbe Protokoll mit eingetragener Gliederung.
+        public func withOutline(_ outline: TranscriptOutline?) -> Record {
+            var copy = self
+            copy.outline = outline
+            return copy
         }
     }
 
@@ -62,6 +73,13 @@ public struct SessionArchive: Sendable {
     // Globaler veränderlicher Zustand braucht in Sprachmodus 6 eine Begründung:
     // Zugriff läuft ausschließlich über `overrideLock`.
     private nonisolated(unsafe) static var overriddenSupportDirectory: URL?
+
+    /// Liest ein Protokoll von der Platte. `nil`, wenn die Datei fehlt oder
+    /// nicht lesbar ist – ein Aufrufer soll daraufhin nichts tun, nicht raten.
+    public static func read(_ url: URL) -> Record? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? makeDecoder().decode(Record.self, from: data)
+    }
 
     /// Ein Dekodierer, der zu `save` passt. Eine Stelle, damit die Darstellung
     /// die Protokolle nicht anders liest als sie geschrieben wurden.
@@ -121,6 +139,7 @@ public struct SessionArchive: Sendable {
             encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
             encoder.dateEncodingStrategy = .iso8601
             try encoder.encode(record).write(to: url, options: .atomic)
+            overrideLock.withLock { lastSavedPath = url }
             Log.pipeline.info("Session archived (\(record.entries.count, privacy: .public) Einträge)")
             // Die lesbare Übersicht danach – und ausdrücklich erst danach. Sie
             // ist nur eine Darstellung der JSON-Protokolle; scheitert sie, ist
@@ -249,6 +268,48 @@ public struct SessionArchive: Sendable {
         }
     }
 
+    /// Das zuletzt geschriebene Protokoll.
+    ///
+    /// Die Gliederung entsteht erst **nach** dem Speichern und muss dafür
+    /// wissen, welche Datei gerade entstanden ist. Der Coordinator meldet das
+    /// nur als Hinweistext in die Oberfläche – daraus einen Pfad
+    /// zurückzulesen wäre geraten, nicht gewusst.
+    public static var lastSaved: URL? {
+        overrideLock.withLock { lastSavedPath }
+    }
+
+    private nonisolated(unsafe) static var lastSavedPath: URL?
+
+    /// Trägt eine Gliederung in ein vorhandenes Protokoll ein und erneuert die
+    /// Übersicht.
+    ///
+    /// Gelesen wird die Datei dafür neu, statt ein Protokoll aus dem Speicher
+    /// zu überschreiben: zwischen Speichern und Gliedern liegt ein Modellaufruf
+    /// von Sekunden, und die Datei auf der Platte ist die Quelle.
+    @discardableResult
+    public static func attachOutline(_ outline: TranscriptOutline, to url: URL) -> Bool {
+        do {
+            let record = try makeDecoder().decode(
+                Record.self, from: Data(contentsOf: url)
+            )
+            guard outline.matches(entryCount: record.entries.count) else {
+                Log.pipeline.error("Gliederung passt nicht zum Protokoll – nicht eingetragen")
+                return false
+            }
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
+            encoder.dateEncodingStrategy = .iso8601
+            try encoder.encode(record.withOutline(outline)).write(to: url, options: .atomic)
+            TranscriptMarkdown.rebuild(in: directory)
+            return true
+        } catch {
+            Log.pipeline.error(
+                "Gliederung ließ sich nicht eintragen: \(String(describing: error), privacy: .public)"
+            )
+            return false
+        }
+    }
+
     /// Erzeugt `Transskript.md` neu, ohne ein Gespräch zu speichern.
     ///
     /// Für den Fall, dass vorhandene Protokolle nachgetragen werden sollen.
@@ -297,5 +358,9 @@ extension SessionArchive.Record {
         self.summary = try container.decodeIfPresent(String.self, forKey: .summary) ?? ""
         self.keyPoints = try container.decodeIfPresent([String].self, forKey: .keyPoints) ?? []
         self.openPoints = try container.decodeIfPresent([String].self, forKey: .openPoints) ?? []
+        // Protokolle von vor der Gliederung haben das Feld nicht, und ein
+        // beschädigtes Feld darf das Protokoll nicht mitnehmen: eine fehlende
+        // Gliederung heißt chronologisch, und chronologisch ist in Ordnung.
+        self.outline = try? container.decodeIfPresent(TranscriptOutline.self, forKey: .outline)
     }
 }

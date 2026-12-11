@@ -297,6 +297,48 @@ public enum Prompts {
         (name: "offene_punkte", schema: "{\"type\":\"array\",\"items\":{\"type\":\"string\"}}")
     ])
 
+    // MARK: - Themengliederung für die lesbare Übersicht
+
+    /// Der Auftrag ist absichtlich eng: zuordnen, nicht schreiben.
+    ///
+    /// Jeder Satz hier hat einen Grund. „Gib keinen Gesprächstext zurück“ steht
+    /// da, weil ein Modell, das ein Protokoll vor sich hat, von sich aus
+    /// umformuliert und glättet – und ein Protokoll, dem man nicht trauen kann,
+    /// ist wertloser als ein unsortiertes. Die Nummernregeln stehen da, weil
+    /// genau sie danach geprüft werden: wer sie verletzt, dessen Gliederung
+    /// wird ganz verworfen.
+    public static let outlineSystem = """
+    Du gliederst ein mitgeschriebenes Gespräch nach Themen.
+    Du bekommst die Äußerungen durchnummeriert. Gib ausschließlich JSON zurück mit dem Feld
+    "abschnitte": eine Liste von Objekten mit
+    "titel": eine kurze Überschrift auf Deutsch, höchstens sechs Wörter, ohne Satzzeichen am Ende.
+    "nummern": die Nummern der Äußerungen, die zu diesem Abschnitt gehören.
+    Regeln:
+    - Jede Nummer kommt über alle Abschnitte zusammen genau einmal vor. Keine fehlt, keine doppelt, keine erfundene.
+    - Gib keinen Gesprächstext zurück: keine Zitate, keine Zusammenfassung, keine Übersetzung, keine neuen Sätze.
+    - Fasse zusammenhängende Äußerungen zu einem Abschnitt. Zwei bis acht Abschnitte, der Reihe nach.
+    - Benenne im Titel das Thema, nicht deine Meinung dazu.
+    """
+
+    public static let outlineSchema = ResponseFormat.object([
+        (
+            name: "abschnitte",
+            schema: #"""
+            {"type":"array","items":{"type":"object",
+            "properties":{"titel":{"type":"string"},
+            "nummern":{"type":"array","items":{"type":"integer"}}},
+            "required":["titel","nummern"]}}
+            """#
+        )
+    ])
+
+    public static func outlineUser(numberedTranscript: String) -> String {
+        """
+        Gespräch:
+        \(numberedTranscript)
+        """
+    }
+
     public static func summaryUser(previous: String, transcript: String) -> String {
         var parts: [String] = []
         if !previous.isEmpty {
