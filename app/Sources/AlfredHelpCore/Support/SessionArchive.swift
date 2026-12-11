@@ -39,9 +39,118 @@ public struct SessionArchive: Sendable {
         }
     }
 
+    // MARK: - Wohin die Protokolle gehen
+
+    /// Warum ein eingestellter Ordner nicht benutzt werden konnte.
+    public enum FallbackReason: String, Sendable, Equatable {
+        /// Weg – gelöschter Ordner, abgezogene Platte, verschobenes Projekt.
+        case missing
+        /// Da, aber kein Schreibrecht.
+        case notWritable
+        /// Da, aber eine Datei. In einen Ordner verwandelt sie sich nicht.
+        case notADirectory
+
+        /// Ein Satz für die Oberfläche – der Nutzer soll erfahren, *warum*.
+        public var germanText: String {
+            switch self {
+            case .missing: return "Der eingestellte Ordner ist nicht erreichbar."
+            case .notWritable: return "Im eingestellten Ordner darf nicht geschrieben werden."
+            case .notADirectory: return "Der eingestellte Pfad ist kein Ordner."
+            }
+        }
+    }
+
+    /// Der Ordner, in den gerade geschrieben wird – und warum.
+    public struct Location: Sendable, Equatable {
+        public let url: URL
+        /// Ist das die Vorgabe unter Application Support?
+        public let isDefault: Bool
+        /// Gesetzt, wenn ein eingestellter Ordner übergangen werden musste.
+        /// Dann ist `url` die Vorgabe und `isDefault` wahr.
+        public let fallbackReason: FallbackReason?
+    }
+
     /// Der Ordner mit den fertigen Protokollen.
-    public static var directory: URL {
+    ///
+    /// Jeder Zugriff prüft neu: zwischen zwei Gesprächen kann die externe
+    /// Platte abgezogen worden sein. Ein einmal gemerkter Ordner wäre ein
+    /// Versprechen, das die Platte nicht hält.
+    public static var directory: URL { resolvedLocation().url }
+
+    /// Die Vorgabe: genau der Ort, an dem die Protokolle immer lagen.
+    public static var defaultDirectory: URL {
         supportDirectory.appendingPathComponent("Protokolle", isDirectory: true)
+    }
+
+    /// Entscheidet, wohin geschrieben wird.
+    ///
+    /// Woher die Einstellung kommt, ist bewusst geregelt, damit sich die
+    /// Überschreibung für Tests und die Einstellung des Nutzers nicht
+    /// widersprechen:
+    ///
+    /// 1. Hat ein Test mit `overrideSettings` eine Einstellung gesetzt, gilt
+    ///    die. Nur so lässt sich der eingestellte Ordner überhaupt prüfen.
+    /// 2. Sonst, wenn `overrideSupportDirectory` aktiv ist: **gar keine**
+    ///    Einstellung. Die Überschreibung existiert, damit ein Test nie in die
+    ///    echten Protokolle schreibt, und ein Test, dessen Ziel von den
+    ///    Einstellungen des Entwicklers abhängt, prüft nichts. Die
+    ///    Überschreibung hat hier also Vorrang – sie wirkt wie ein
+    ///    ausgetauschtes Application Support samt Vorgabeordner darin.
+    /// 3. Sonst, im Normalbetrieb, die gespeicherte Einstellung.
+    ///
+    /// Danach entscheidet der Zustand auf der Platte: ein brauchbarer
+    /// eingestellter Ordner wird benutzt, sonst die Vorgabe.
+    ///
+    /// Scheitert der eingestellte Ordner, wird **in die Vorgabe geschrieben**
+    /// und der Grund protokolliert. Ein Gespräch am falschen Ort ist ärgerlich,
+    /// ein verlorenes Gespräch ist nicht wiederherstellbar; und wer gerade
+    /// aufgelegt hat, kann nicht gefragt werden. Umgestellt wird die
+    /// Einstellung dabei nicht: die Platte kommt vielleicht morgen wieder.
+    public static func resolvedLocation() -> Location {
+        guard let chosen = effectiveSettings()?.transcriptFolderURL else {
+            return Location(url: defaultDirectory, isDefault: true, fallbackReason: nil)
+        }
+        if let reason = unusableReason(for: chosen) {
+            Log.pipeline.error(
+                """
+                Protokollordner nicht benutzbar (\(reason.rawValue, privacy: .public)) – \
+                es wird in die Vorgabe geschrieben
+                """
+            )
+            return Location(url: defaultDirectory, isDefault: true, fallbackReason: reason)
+        }
+        return Location(url: chosen, isDefault: chosen == defaultDirectory, fallbackReason: nil)
+    }
+
+    /// Prüft den Ordner so, wie das Schreiben ihn vorfindet. `nil` heißt: taugt.
+    ///
+    /// Ein fehlender Ordner wird ausdrücklich **nicht** angelegt. Ein Pfad, der
+    /// nicht mehr da ist, bedeutet meist einen anderen Datenträger – dort einen
+    /// leeren Ordner zu erzeugen (etwa im leeren Einhängepunkt einer abgezogenen
+    /// Platte) legte die Protokolle an einen Ort, der beim nächsten Einhängen
+    /// verschwindet. Gewählt wird der Ordner über einen Dialog, der nur
+    /// vorhandene Ordner zurückgibt; „nicht vorhanden“ heißt hier also immer:
+    /// seit der Wahl abhanden gekommen.
+    static func unusableReason(for url: URL) -> FallbackReason? {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
+            return .missing
+        }
+        guard isDirectory.boolValue else { return .notADirectory }
+        // `isWritableFile` fragt `access(W_OK)` – für eine App ohne Sandbox
+        // genau die Frage, die beim Schreiben wirklich gestellt wird.
+        guard FileManager.default.isWritableFile(atPath: url.path) else { return .notWritable }
+        return nil
+    }
+
+    /// Die Einstellung, die für den Ort gilt – `nil` heißt: keine, also Vorgabe.
+    private static func effectiveSettings() -> AppSettings? {
+        let (support, injected) = overrideLock.withLock {
+            (overriddenSupportDirectory, overriddenSettings)
+        }
+        if let injected { return injected }
+        if support != nil { return nil }
+        return SettingsStore.storedSettings()
     }
 
     /// Der Ordner für die Rettungskopie – getrennt von den Protokollen.
@@ -49,6 +158,21 @@ public struct SessionArchive: Sendable {
     /// Eine laufende Sitzung ist kein fertiges Protokoll: sie gehört nicht in
     /// den Ordner, den der Nutzer öffnet, und darf nicht in `Transskript.md`
     /// auftauchen. Ein eigener, erkennbar benannter Ort macht beides unmöglich.
+    ///
+    /// Und darum wandert die Rettungskopie **nicht** in den eingestellten
+    /// Ordner mit: sie ist interner Zwischenstand, kein Ergebnis. Drei Gründe,
+    /// die alle in dieselbe Richtung zeigen:
+    ///
+    /// * Sie wird alle paar Äußerungen überschrieben und nach dem geordneten
+    ///   Beenden gelöscht. Im Ordner des Nutzers lägen Dateien, die von selbst
+    ///   erscheinen und wieder verschwinden – in einem Projektordner, der
+    ///   womöglich versioniert oder synchronisiert wird, ein Ärgernis.
+    /// * Sie soll gefunden werden, wenn die App neu startet. Der eingestellte
+    ///   Ordner ist genau dann vielleicht nicht da (abgezogene Platte) – die
+    ///   Absturzsicherung darf nicht an derselben Platte hängen, gegen deren
+    ///   Fehlen sie sichert.
+    /// * Ein halbes Gespräch neben den fertigen wäre für den Leser nicht von
+    ///   einem fertigen zu unterscheiden.
     static var rescueDirectory: URL {
         supportDirectory.appendingPathComponent("Rettung", isDirectory: true)
     }
@@ -65,14 +189,31 @@ public struct SessionArchive: Sendable {
     /// Application-Support-Ordner, jeder Test hätte also in die Protokolle des
     /// Nutzers geschrieben. Für die App ändert sich nichts, solange niemand
     /// überschreibt – `Protokolle` und `Rettung` liegen weiter da, wo sie lagen.
+    ///
+    /// Vorrang vor der Einstellung: siehe `resolvedLocation()`. Ein Test
+    /// bekommt damit einen vollständig eigenen Application-Support-Baum, und
+    /// die Einstellung des Entwicklers kann ihm nicht hineinreichen. Wer in
+    /// einem Test die Einstellung selbst prüfen will, setzt er zusätzlich
+    /// `overrideSettings` – dann liegt die Vorgabe weiter im Sandkasten, und
+    /// der „eingestellte“ Ordner ist der, den der Test vorgibt.
     static func overrideSupportDirectory(_ url: URL?) {
         overrideLock.withLock { overriddenSupportDirectory = url }
+    }
+
+    /// Nur für Tests: die Einstellung, ohne `UserDefaults` zu berühren.
+    ///
+    /// Die echten Einstellungen des Nutzers zu lesen wäre in einem Test
+    /// zweierlei: unzuverlässig (sie ändern sich) und gefährlich (der Wert
+    /// zeigt auf seinen echten Protokollordner).
+    static func overrideSettings(_ settings: AppSettings?) {
+        overrideLock.withLock { overriddenSettings = settings }
     }
 
     private static let overrideLock = NSLock()
     // Globaler veränderlicher Zustand braucht in Sprachmodus 6 eine Begründung:
     // Zugriff läuft ausschließlich über `overrideLock`.
     private nonisolated(unsafe) static var overriddenSupportDirectory: URL?
+    private nonisolated(unsafe) static var overriddenSettings: AppSettings?
 
     /// Liest ein Protokoll von der Platte. `nil`, wenn die Datei fehlt oder
     /// nicht lesbar ist – ein Aufrufer soll daraufhin nichts tun, nicht raten.
@@ -130,11 +271,16 @@ public struct SessionArchive: Sendable {
     @discardableResult
     static func save(_ record: Record) -> URL? {
         guard !record.entries.isEmpty else { return nil }
+        // Einmal auflösen, dann festhalten: Dateiname, Schreiben und Übersicht
+        // müssen denselben Ordner meinen. Würde jeder Schritt neu fragen, läge
+        // `Transskript.md` nach einer Umstellung mitten im Speichern woanders
+        // als das Protokoll, das sie beschreibt.
+        let folder = directory
         do {
             try FileManager.default.createDirectory(
-                at: directory, withIntermediateDirectories: true
+                at: folder, withIntermediateDirectories: true
             )
-            let url = uniqueURL(for: record.startedAt)
+            let url = uniqueURL(for: record.startedAt, in: folder)
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
             encoder.dateEncodingStrategy = .iso8601
@@ -144,7 +290,7 @@ public struct SessionArchive: Sendable {
             // Die lesbare Übersicht danach – und ausdrücklich erst danach. Sie
             // ist nur eine Darstellung der JSON-Protokolle; scheitert sie, ist
             // das Gespräch trotzdem gesichert. `rebuild` wirft deshalb nicht.
-            TranscriptMarkdown.rebuild(in: directory)
+            TranscriptMarkdown.rebuild(in: folder)
             return url
         } catch {
             Log.pipeline.error("Archive failed: \(String(describing: error), privacy: .public)")
@@ -158,7 +304,7 @@ public struct SessionArchive: Sendable {
     /// geschrieben wird atomar. Zwei kurze Gespräche hintereinander – beim
     /// Ausprobieren der Normalfall – ließen das erste Protokoll damit
     /// stillschweigend verschwinden. Bei Gleichstand wird deshalb durchgezählt.
-    private static func uniqueURL(for date: Date) -> URL {
+    private static func uniqueURL(for date: Date, in folder: URL) -> URL {
         let stamp = DateFormatter()
         // Fest gregorianisch und POSIX: unter einem japanischen oder
         // buddhistischen Kalender läge im Dateinamen sonst ein anderes Jahr.
@@ -168,10 +314,10 @@ public struct SessionArchive: Sendable {
         stamp.dateFormat = "yyyy-MM-dd_HH-mm"
 
         let base = "Gespräch_\(stamp.string(from: date))"
-        var candidate = directory.appendingPathComponent("\(base).json")
+        var candidate = folder.appendingPathComponent("\(base).json")
         var counter = 2
         while FileManager.default.fileExists(atPath: candidate.path) {
-            candidate = directory.appendingPathComponent("\(base)_\(counter).json")
+            candidate = folder.appendingPathComponent("\(base)_\(counter).json")
             counter += 1
         }
         return candidate
@@ -300,7 +446,11 @@ public struct SessionArchive: Sendable {
             encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
             encoder.dateEncodingStrategy = .iso8601
             try encoder.encode(record.withOutline(outline)).write(to: url, options: .atomic)
-            TranscriptMarkdown.rebuild(in: directory)
+            // Neben der Datei, die gerade geändert wurde – nicht im gerade
+            // eingestellten Ordner. Zwischen Speichern und Gliedern liegen
+            // Sekunden; wurde in ihnen umgestellt, beschriebe die Übersicht im
+            // neuen Ordner ein Protokoll, das dort nicht liegt.
+            TranscriptMarkdown.rebuild(in: url.deletingLastPathComponent())
             return true
         } catch {
             Log.pipeline.error(

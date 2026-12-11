@@ -429,4 +429,34 @@ struct TranscriptOutlineRenderingTests {
             #expect(SessionArchive.read(url)?.outline?.sections == added.sections)
         }
     }
+
+    /// Im echten Betrieb gemessen: acht Äußerungen, sechs Abschnitte. Eine
+    /// Überschrift über fast jedem Satz gliedert nichts, sie zählt auf.
+    @Test("Fast ein Abschnitt je Äußerung wird verworfen")
+    func rejectsOneSectionPerEntry() {
+        let sections = (1...6).map {
+            TranscriptOutline.Section(
+                title: "Abschnitt \($0)",
+                entries: $0 < 6 ? [$0] : [6, 7, 8]
+            )
+        }
+        #expect(
+            TranscriptOutline.validated(
+                sections: sections, entryCount: 8, model: "gemma3:4b"
+            ) == nil
+        )
+    }
+
+    @Test("Große Abschnitte bleiben gültig")
+    func acceptsFewLargeSections() {
+        let sections = [
+            TranscriptOutline.Section(title: "Erstes Thema", entries: [1, 2, 3, 4]),
+            TranscriptOutline.Section(title: "Zweites Thema", entries: [5, 6, 7, 8]),
+        ]
+        #expect(
+            TranscriptOutline.validated(
+                sections: sections, entryCount: 8, model: "gemma3:4b"
+            ) != nil
+        )
+    }
 }

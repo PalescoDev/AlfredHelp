@@ -316,18 +316,7 @@ private struct AppearanceSettings: View {
 
             Section("Protokolle") {
                 Toggle("Gespräche beim Stoppen lokal sichern", isOn: $model.settings.storeTranscripts)
-                HStack {
-                    Text("\(SessionArchive.listSessions().count) gesicherte Gespräche")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Im Finder zeigen") {
-                        try? FileManager.default.createDirectory(
-                            at: SessionArchive.directory, withIntermediateDirectories: true
-                        )
-                        NSWorkspace.shared.open(SessionArchive.directory)
-                    }
-                }
+                TranscriptFolderRow(model: model)
             }
 
             Section("Tastenkürzel") {
@@ -337,6 +326,120 @@ private struct AppearanceSettings: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+// MARK: - Protokollordner
+
+/// Wo die Protokolle liegen, und wie der Nutzer das ändert.
+///
+/// Eigene Ansicht, nicht nur ein paar Zeilen im Abschnitt: hier steckt
+/// Zustand (der Dialog, der Hinweis nach dem Umstellen), und der soll sich
+/// nicht durch den ganzen Darstellungs-Tab ziehen.
+private struct TranscriptFolderRow: View {
+    @Bindable var model: AppModel
+
+    /// Nach dem Umstellen einmal sichtbar: dass nichts mitwandert.
+    ///
+    /// Nur nach einer Änderung in dieser Sitzung, nicht dauerhaft – ein
+    /// Hinweis, der immer da steht, wird nicht gelesen.
+    @State private var showsMoveNotice = false
+
+    var body: some View {
+        // Der Pfad wird hier ausdrücklich gelesen: er ist die Abhängigkeit,
+        // an der SwiftUI merkt, dass diese Zeilen nach dem Umstellen neu
+        // gezeichnet werden müssen.
+        let configured = model.settings.transcriptFolderPath
+        let location = SessionArchive.resolvedLocation()
+
+        VStack(alignment: .leading, spacing: 6) {
+            LabeledContent("Ordner") {
+                Text(Self.readablePath(location.url))
+                    .textSelection(.enabled)
+                    .help(location.url.path)
+            }
+
+            if let reason = location.fallbackReason {
+                // Ja, das muss der Nutzer sehen. Im Systemprotokoll steht es
+                // auch, aber dort sieht es niemand – und wer seinen Ordner
+                // eingestellt hat, sucht die Gespräche genau dort und würde
+                // sie für verloren halten. Das Gespräch selbst ist gesichert,
+                // nur eben am Vorgabeort; diese Zeile sagt, wo.
+                Label(
+                    "\(reason.germanText) Gespräche werden vorläufig im Vorgabeordner gesichert.",
+                    systemImage: "exclamationmark.triangle"
+                )
+                .font(.caption)
+                .foregroundStyle(.orange)
+            }
+
+            HStack {
+                Text("\(SessionArchive.listSessions().count) gesicherte Gespräche")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Ordner wählen …") { chooseFolder() }
+                Button("Vorgabe") { reset() }
+                    .disabled(configured.isEmpty)
+                    .help("Zurück zum Vorgabeordner in „Application Support“")
+                Button("Im Finder zeigen") { reveal(location.url) }
+            }
+
+            if showsMoveNotice {
+                Text("Bereits gesicherte Gespräche bleiben, wo sie sind – es wird nur ab jetzt woandershin geschrieben.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    // MARK: Aktionen
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        // Einen neuen Ordner anlegen zu dürfen ist hier der Normalfall: der
+        // Nutzer legt die Protokolle gern in einen eigenen Unterordner.
+        panel.canCreateDirectories = true
+        panel.message = "Ordner für die Gesprächsprotokolle wählen"
+        panel.prompt = "Auswählen"
+        panel.directoryURL = SessionArchive.resolvedLocation().url
+        guard panel.runModal() == .OK, let chosen = panel.url else { return }
+        model.settings.transcriptFolderPath = chosen.standardizedFileURL.path
+        showsMoveNotice = true
+    }
+
+    private func reset() {
+        model.settings.transcriptFolderPath = ""
+        showsMoveNotice = true
+    }
+
+    private func reveal(_ url: URL) {
+        // Der Ordner kann noch leer sein – vor dem ersten gesicherten Gespräch
+        // gibt es ihn nicht. Ein Knopf, der dann nichts tut, wäre kaputt.
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(url)
+    }
+
+    // MARK: Darstellung des Pfades
+
+    /// „… › Live-Überstzen › Protokolle“ statt der ganzen Pfadzeile.
+    ///
+    /// Ein vollständiger Pfad ist hier beides: zu lang für die Zeile und
+    /// schwerer zu lesen als die zwei Ordnernamen, die der Nutzer erkennt. Der
+    /// ganze Pfad bleibt als Einblendung am Zeiger erreichbar.
+    static func readablePath(_ url: URL) -> String {
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+        var path = url.standardizedFileURL.path
+        if path == home { return "Benutzerordner" }
+        if path.hasPrefix(home + "/") { path = String(path.dropFirst(home.count + 1)) }
+        let parts = path.split(separator: "/").map(String.init)
+        guard parts.count > 2 else {
+            return parts.isEmpty ? url.path : parts.joined(separator: " › ")
+        }
+        return (["…"] + parts.suffix(2)).joined(separator: " › ")
     }
 }
 
@@ -353,7 +456,7 @@ private struct PrivacyInfo: View {
                 bullet("Die Spracherkennung läuft mit Apples geräteinternen Modellen – ohne Netzwerkverbindung.")
                 bullet("Übersetzung, Frageerkennung und Antworten laufen über Ollama auf 127.0.0.1. Es gibt in dieser App keinen Code, der Gesprächsinhalte an eine andere Adresse sendet.")
                 bullet("Ohne Internetverbindung funktioniert die App vollständig, sobald die Modelle einmal geladen sind.")
-                bullet("Das Protokoll bleibt im Arbeitsspeicher; beim Stoppen wird es – sofern aktiviert – ausschließlich lokal in „Application Support/AlfredHelp/Protokolle“ abgelegt.")
+                bullet("Das Protokoll bleibt im Arbeitsspeicher; beim Stoppen wird es – sofern aktiviert – ausschließlich lokal abgelegt: in „Application Support/AlfredHelp/Protokolle“ oder in dem Ordner, der unter „Darstellung › Protokolle“ gewählt wurde.")
 
                 Divider()
                 Text("Benötigte Berechtigungen")

@@ -168,6 +168,20 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var showOriginalText: Bool = true
     public var overlayFontSize: Double = 14
     public var storeTranscripts: Bool = true
+    /// Wohin die fertigen Gesprächsprotokolle geschrieben werden.
+    ///
+    /// Ein absoluter POSIX-Pfad auf einen **Ordner**, oder leer. Leer heißt
+    /// Vorgabe, und zwar genau der bisherige Ort unter Application Support –
+    /// eine frische Installation verhält sich damit wie jede Fassung davor,
+    /// und es gibt keinen Pfad, der auf einem anderen Rechner ins Leere
+    /// zeigt. Ein führendes `~` ist erlaubt und wird beim Lesen aufgelöst,
+    /// damit ein von Hand gesetzter Wert nicht an der Tilde scheitert.
+    ///
+    /// Der Pfad wird hier **nicht** geprüft: ob er noch existiert, entscheidet
+    /// sich erst beim Schreiben (siehe `SessionArchive.resolvedLocation`).
+    /// Eine Prüfung beim Speichern der Einstellung wäre ohnehin nur eine
+    /// Momentaufnahme – die externe Platte wird danach abgezogen, nicht davor.
+    public var transcriptFolderPath: String = ""
     public var launchOverlayOnStart: Bool = true
     /// Wurde der Systemton schon einmal mit echten Samples verifiziert?
     public var systemAudioVerified: Bool = false
@@ -225,10 +239,25 @@ public struct AppSettings: Codable, Sendable, Equatable {
         showOriginalText = value(.showOriginalText, defaults.showOriginalText)
         overlayFontSize = value(.overlayFontSize, defaults.overlayFontSize)
         storeTranscripts = value(.storeTranscripts, defaults.storeTranscripts)
+        transcriptFolderPath = value(.transcriptFolderPath, defaults.transcriptFolderPath)
         launchOverlayOnStart = value(.launchOverlayOnStart, defaults.launchOverlayOnStart)
         systemAudioVerified = value(.systemAudioVerified, defaults.systemAudioVerified)
         verifiedSystemAudioBackend = value(.verifiedSystemAudioBackend, defaults.verifiedSystemAudioBackend)
         verifiedCodeHash = value(.verifiedCodeHash, defaults.verifiedCodeHash)
+    }
+
+    /// Der eingestellte Protokollordner als URL – `nil`, wenn die Vorgabe gilt.
+    ///
+    /// Leerraum zählt als leer: ein versehentliches Leerzeichen soll nicht als
+    /// Pfad durchgehen, und ein relativer Pfad auch nicht. Das Arbeitsverzeichnis
+    /// einer App aus dem Finder ist `/`, ein relativer Wert hieße also ein Ort,
+    /// den niemand gewählt hat.
+    public var transcriptFolderURL: URL? {
+        let trimmed = transcriptFolderPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let expanded = (trimmed as NSString).expandingTildeInPath
+        guard expanded.hasPrefix("/") else { return nil }
+        return URL(fileURLWithPath: expanded, isDirectory: true).standardizedFileURL
     }
 
     public var systemLocale: Locale { Locale(identifier: systemAudioLocale) }
@@ -310,6 +339,24 @@ public final class SettingsStore: @unchecked Sendable {
                 defaults.set(data, forKey: Self.key)
             }
         }
+    }
+
+    /// Liest die gespeicherten Einstellungen, ohne etwas zu schreiben.
+    ///
+    /// `SessionArchive` braucht den eingestellten Protokollordner, ist aber
+    /// statisch und hat keinen Store zur Hand. Ein `SettingsStore()` dafür
+    /// anzulegen wäre falsch: dessen `init` schreibt – die Übernahme des alten
+    /// Schlüssels und die einmalige Opt-in-Umstellung. Beides beim Speichern
+    /// eines Protokolls auszulösen, womöglich aus einem Test heraus, wäre ein
+    /// Nebeneffekt an einer Stelle, die nur lesen will.
+    ///
+    /// Bewusst nur der aktuelle Schlüssel: die Einstellung für den Ordner ist
+    /// neu, unter dem alten Schlüssel kann sie nicht liegen.
+    public static func storedSettings(in defaults: UserDefaults = .standard) -> AppSettings {
+        guard let data = defaults.data(forKey: key),
+              let decoded = try? JSONDecoder().decode(AppSettings.self, from: data)
+        else { return AppSettings() }
+        return decoded
     }
 
     public func update(_ mutate: (inout AppSettings) -> Void) {

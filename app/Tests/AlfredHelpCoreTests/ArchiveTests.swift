@@ -104,6 +104,195 @@ struct SessionArchiveTests {
     }
 }
 
+/// Der Ordner, den der Nutzer selbst bestimmt.
+///
+/// Geprüft wird nicht nur, dass der eingestellte Ordner benutzt wird, sondern
+/// vor allem der Ausfall: jeder unbrauchbare Pfad muss auf die Vorgabe
+/// zurückfallen und das Gespräch trotzdem sichern. Ein Protokoll am
+/// Vorgabeort ist ein Ärgernis, ein verlorenes Gespräch ein Schaden.
+@Suite("Protokollordner", .serialized)
+struct TranscriptFolderTests {
+
+    private func utterance(_ text: String) -> Utterance {
+        Utterance(
+            source: .system, original: text,
+            startSeconds: 0, endSeconds: 1,
+            createdAt: ArchiveSandbox.date(2026, 12, 9, 14, 12)
+        )
+    }
+
+    @discardableResult
+    private func save(_ text: String = "ein Satz") -> URL? {
+        SessionArchive.save(
+            utterances: [utterance(text)],
+            memory: MemorySnapshot(), sourceLanguage: "en-US"
+        )
+    }
+
+    @Test("Der eingestellte Ordner wird benutzt")
+    func writesIntoTheConfiguredFolder() throws {
+        try ArchiveSandbox.withConfiguredFolder({
+            $0.appendingPathComponent("Eigene Protokolle", isDirectory: true).path
+        }) { configured, fallback in
+            try FileManager.default.createDirectory(
+                at: configured, withIntermediateDirectories: true
+            )
+
+            let location = SessionArchive.resolvedLocation()
+            #expect(location.url.path == configured.path)
+            #expect(location.fallbackReason == nil)
+            #expect(location.isDefault == false)
+
+            let url = try #require(save())
+            #expect(url.deletingLastPathComponent().path == configured.path)
+            #expect(SessionArchive.listSessions().count == 1)
+
+            // Und in der Vorgabe liegt kein Protokoll.
+            let inFallback = try FileManager.default.contentsOfDirectory(atPath: fallback.path)
+            #expect(inFallback.filter { $0.hasSuffix(".json") }.isEmpty)
+        }
+    }
+
+    @Test("Transskript.md entsteht im eingestellten Ordner")
+    func transcriptMarkdownFollowsTheFolder() throws {
+        try ArchiveSandbox.withConfiguredFolder({
+            $0.appendingPathComponent("Eigene Protokolle", isDirectory: true).path
+        }) { configured, fallback in
+            try FileManager.default.createDirectory(
+                at: configured, withIntermediateDirectories: true
+            )
+            #expect(save("ein Satz") != nil)
+
+            let overview = configured.appendingPathComponent(TranscriptMarkdown.fileName)
+            let text = try String(contentsOf: overview, encoding: .utf8)
+            #expect(text.contains("# Transskript"))
+            #expect(text.contains("ein Satz"))
+            #expect(!FileManager.default.fileExists(
+                atPath: fallback.appendingPathComponent(TranscriptMarkdown.fileName).path
+            ))
+        }
+    }
+
+    /// Eine frische Installation muss sich verhalten wie jede Fassung davor.
+    @Test("Ein leerer Wert bedeutet die Vorgabe")
+    func emptyMeansDefault() throws {
+        try ArchiveSandbox.withConfiguredFolder({ _ in "" }) { _, fallback in
+            let location = SessionArchive.resolvedLocation()
+            #expect(location.url.path == fallback.path)
+            #expect(location.isDefault)
+            #expect(location.fallbackReason == nil)
+
+            let url = try #require(save())
+            #expect(url.deletingLastPathComponent().path == fallback.path)
+        }
+    }
+
+    /// Leerraum ist kein Pfad, und ein relativer Pfad ist kein gewählter Ort –
+    /// das Arbeitsverzeichnis einer App aus dem Finder ist „/“.
+    @Test("Leerzeichen und relative Pfade gelten als leer")
+    func blankAndRelativeMeanDefault() throws {
+        for value in ["   ", "\n", "Protokolle", "./Protokolle"] {
+            try ArchiveSandbox.withConfiguredFolder({ _ in value }) { _, fallback in
+                #expect(SessionArchive.resolvedLocation().url.path == fallback.path,
+                        "„\(value)“ hätte nicht als Ordner gelten dürfen")
+                let url = try #require(save())
+                #expect(url.deletingLastPathComponent().path == fallback.path)
+            }
+        }
+    }
+
+    /// Externe Platte abgezogen, Ordner gelöscht, Projekt verschoben.
+    @Test("Ein nicht vorhandener Ordner fällt auf die Vorgabe zurück")
+    func missingFolderFallsBack() throws {
+        try ArchiveSandbox.withConfiguredFolder({
+            $0.appendingPathComponent("abgezogene-Platte", isDirectory: true).path
+        }) { configured, fallback in
+            #expect(!FileManager.default.fileExists(atPath: configured.path))
+
+            let location = SessionArchive.resolvedLocation()
+            #expect(location.fallbackReason == .missing)
+            #expect(location.url.path == fallback.path)
+
+            // Das Entscheidende: das Gespräch ist gesichert und lesbar.
+            let url = try #require(save("nicht verlieren"))
+            #expect(url.deletingLastPathComponent().path == fallback.path)
+            let record = try #require(SessionArchive.read(url))
+            #expect(record.entries.first?.original == "nicht verlieren")
+
+            // Und der nicht erreichbare Ordner wurde nicht einfach angelegt.
+            #expect(!FileManager.default.fileExists(atPath: configured.path))
+        }
+    }
+
+    @Test("Ein nicht beschreibbarer Ordner fällt auf die Vorgabe zurück")
+    func unwritableFolderFallsBack() throws {
+        try ArchiveSandbox.withConfiguredFolder({
+            $0.appendingPathComponent("nur-lesen", isDirectory: true).path
+        }) { configured, fallback in
+            try FileManager.default.createDirectory(
+                at: configured, withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o500]
+            )
+
+            let location = SessionArchive.resolvedLocation()
+            #expect(location.fallbackReason == .notWritable)
+            #expect(location.url.path == fallback.path)
+
+            let url = try #require(save("nicht verlieren"))
+            #expect(url.deletingLastPathComponent().path == fallback.path)
+            #expect(SessionArchive.read(url)?.entries.first?.original == "nicht verlieren")
+        }
+    }
+
+    @Test("Zeigt der Pfad auf eine Datei, gilt die Vorgabe")
+    func fileInsteadOfFolderFallsBack() throws {
+        try ArchiveSandbox.withConfiguredFolder({
+            $0.appendingPathComponent("keine-Mappe.txt").path
+        }) { configured, fallback in
+            try Data("nur eine Datei".utf8).write(to: configured)
+
+            let location = SessionArchive.resolvedLocation()
+            #expect(location.fallbackReason == .notADirectory)
+            #expect(location.url.path == fallback.path)
+
+            let url = try #require(save("nicht verlieren"))
+            #expect(url.deletingLastPathComponent().path == fallback.path)
+            #expect(SessionArchive.read(url)?.entries.first?.original == "nicht verlieren")
+
+            // Die Datei wurde nicht angetastet.
+            #expect(try String(contentsOf: configured, encoding: .utf8) == "nur eine Datei")
+        }
+    }
+
+    /// Sonst wäre jeder bestehende Test davon abhängig, was der Entwickler
+    /// eingestellt hat – und schriebe womöglich in echte Protokolle.
+    @Test("Die Überschreibung für Tests hat Vorrang vor der Einstellung")
+    func overrideWinsOverTheSetting() {
+        ArchiveSandbox.withTemporaryDirectory { directory in
+            #expect(SessionArchive.resolvedLocation().url.path == directory.path)
+            #expect(SessionArchive.directory.path == SessionArchive.defaultDirectory.path)
+        }
+    }
+
+    /// Ein Update, das ein Feld ergänzt, darf keine Einstellung umwerfen – und
+    /// alte gespeicherte Einstellungen kennen das Feld nicht.
+    @Test("Eine gespeicherte Einstellung ohne das Feld ergibt die Vorgabe")
+    func oldSettingsDecodeToDefault() throws {
+        let old = Data(#"{"storeTranscripts":true}"#.utf8)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: old)
+        #expect(decoded.transcriptFolderPath.isEmpty)
+        #expect(decoded.transcriptFolderURL == nil)
+    }
+
+    @Test("Ein Wert mit Tilde wird aufgelöst")
+    func tildeIsExpanded() {
+        var settings = AppSettings()
+        settings.transcriptFolderPath = "~/Protokolle"
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+        #expect(settings.transcriptFolderURL?.path == home + "/Protokolle")
+    }
+}
+
 /// Die Entscheidungen hinter der Absturzsicherung.
 ///
 /// Ein echter Absturz lässt sich nicht nachstellen, und ein Dialog auch nicht.

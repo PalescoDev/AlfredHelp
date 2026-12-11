@@ -28,6 +28,50 @@ enum ArchiveSandbox {
         return try body(directory)
     }
 
+    /// Sandkasten **mit** eingestelltem Protokollordner.
+    ///
+    /// `withTemporaryDirectory` prüft den Normalfall ohne Einstellung – dort
+    /// hat die Überschreibung Vorrang und die Einstellung wird gar nicht
+    /// gelesen. Für die Einstellung selbst braucht es beides: einen
+    /// ausgetauschten Application-Support-Stamm, damit die *Vorgabe* im
+    /// Sandkasten liegt und nicht in den echten Protokollen, und eine
+    /// vorgegebene Einstellung, damit der Test nicht von `UserDefaults` des
+    /// Entwicklers abhängt.
+    ///
+    /// `pathForSupport` bekommt den Sandkastenstamm und liefert den Wert, der
+    /// in der Einstellung stehen soll – leer für „Vorgabe“.
+    static func withConfiguredFolder<T>(
+        _ pathForSupport: (URL) -> String,
+        _ body: (_ configured: URL, _ fallback: URL) throws -> T
+    ) rethrows -> T {
+        lock.lock()
+        let support = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AlfredHelpTests-\(UUID().uuidString)", isDirectory: true)
+        SessionArchive.overrideSupportDirectory(support)
+        var settings = AppSettings()
+        settings.transcriptFolderPath = pathForSupport(support)
+        SessionArchive.overrideSettings(settings)
+        let fallback = SessionArchive.defaultDirectory
+        try? FileManager.default.createDirectory(at: fallback, withIntermediateDirectories: true)
+        defer {
+            SessionArchive.overrideSettings(nil)
+            SessionArchive.overrideSupportDirectory(nil)
+            // Schreibschutz, den ein Test gesetzt hat, würde das Aufräumen
+            // verhindern – deshalb erst zurücknehmen, dann löschen.
+            if let all = try? FileManager.default.subpathsOfDirectory(atPath: support.path) {
+                for part in all {
+                    try? FileManager.default.setAttributes(
+                        [.posixPermissions: 0o700],
+                        ofItemAtPath: support.appendingPathComponent(part).path
+                    )
+                }
+            }
+            try? FileManager.default.removeItem(at: support)
+            lock.unlock()
+        }
+        return try body(settings.transcriptFolderURL ?? fallback, fallback)
+    }
+
     /// Ein Datum, das unabhängig von der Zeitzone des Rechners dieselbe Uhrzeit
     /// anzeigt – sonst hinge die erwartete Überschrift am Standort.
     static func date(

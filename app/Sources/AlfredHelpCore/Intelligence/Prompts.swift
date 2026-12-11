@@ -317,6 +317,7 @@ public enum Prompts {
     - Jede Nummer kommt über alle Abschnitte zusammen genau einmal vor. Keine fehlt, keine doppelt, keine erfundene.
     - Gib keinen Gesprächstext zurück: keine Zitate, keine Zusammenfassung, keine Übersetzung, keine neuen Sätze.
     - Fasse zusammenhängende Äußerungen zu einem Abschnitt. Zwei bis acht Abschnitte, der Reihe nach.
+    - Ein Abschnitt fasst mindestens zwei Äußerungen. Lieber wenige große Abschnitte als viele kleine.
     - Benenne im Titel das Thema, nicht deine Meinung dazu.
     """
 

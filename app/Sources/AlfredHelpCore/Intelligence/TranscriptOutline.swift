@@ -44,6 +44,13 @@ public struct TranscriptOutline: Codable, Sendable, Equatable {
     /// hat sich nicht an sie gehalten, und dann gilt die Gliederung nicht.
     public static let maximumTitleCharacters = 120
 
+    /// Wie viele Äußerungen ein Abschnitt mindestens fasst.
+    ///
+    /// Zwei. Ein Abschnitt mit einer einzigen Äußerung gliedert nicht, er
+    /// schreibt eine Überschrift über einen Satz – und die sagt fast immer
+    /// weniger als der Satz selbst.
+    static let minimumEntriesPerSection = 2
+
     // MARK: - Prüfung
 
     /// Prüft eine Modellantwort hart und gibt nur eine vollständig stimmige
@@ -75,7 +82,12 @@ public struct TranscriptOutline: Codable, Sendable, Equatable {
         for section in sections {
             let title = section.title.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !title.isEmpty, title.count <= maximumTitleCharacters else { return nil }
-            guard !section.entries.isEmpty else { return nil }
+            // Nicht nur „nicht leer": mindestens zwei. Im echten Betrieb
+            // gemessen – acht Äußerungen, sechs Abschnitte, fünf davon mit
+            // genau einer Äußerung, überschrieben mit „Kurze Aussagen und
+            // Namen" oder „Zufällige Wortverwendung". Das ist keine
+            // Gliederung, das ist eine Aufzählung mit Zwischenrufen.
+            guard section.entries.count >= minimumEntriesPerSection else { return nil }
             for number in section.entries {
                 // Erfunden, doppelt, außerhalb: jeder dieser Fälle verwirft die
                 // ganze Gliederung.
