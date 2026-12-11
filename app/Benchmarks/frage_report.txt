@@ -1,22 +1,18 @@
-Frageerkennung – voller Pfad (Heuristik + gemma3:4b)
+Frageerkennung – voller Pfad (Heuristik + gemma3:4b) – Abstimmsatz
 Beispiele        : 241
-Sofort-Stufe     : 49 (0 ms)
-Modell-Stufe     : 105
+Sofort-Stufe     : 73 (0 ms)
+Modell-Stufe     : 81
 ─────────────────────────────────────
-Precision        : 0.973
-Recall           : 0.980
-False Positives  : 4
-False Negatives  : 3
-Latenz Median    : 312 ms
-Latenz p90       : 373 ms
+Precision        : 0.987
+Recall           : 0.993
+False Positives  : 2
+False Negatives  : 1
+Latenz Median    : 189 ms
+Latenz p90       : 937 ms
 
 FP:
-  · Das ist genau das, was du gesucht hast.
-  · Ich schicke dir gleich, was wir dazu haben.
-  · That is exactly what you asked for last week.
-  · Tell you what, we can take that offline.
+  · [modell] Das ist genau das, was du gesucht hast.
+  · [modell] Ich schicke dir gleich, was wir dazu haben.
 
 FN:
-  · Das war mit dem Kunden so abgesprochen, korrekt
-  · Und danach
-  · And the cost
+  · [modell] How many

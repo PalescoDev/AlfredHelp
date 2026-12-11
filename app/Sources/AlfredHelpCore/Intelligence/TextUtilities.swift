@@ -496,17 +496,26 @@ public enum TextUtilities {
     /// Rückfrage, weil beide auf „right“/„correct“ enden – dort steht das Komma
     /// aber vorne. Ein abschließender Punkt stört nicht: er kommt vom
     /// Satzzerleger, nicht von der Betonung.
+    ///
+    /// Der Wert liegt über der Abkürzungsschwelle, das Modell wird also gar
+    /// nicht erst gefragt – und das ist Absicht. Bei 0,65 ging „Das war mit
+    /// dem Kunden so abgesprochen, korrekt" und „Der Termin steht, gell" an
+    /// das Modell, und das erklärte beide zur Aussage. Ein Komma plus
+    /// Rückversicherung am Satzende ist aber ein sehr zuverlässiges Zeichen;
+    /// hier ist die Zeichenkette die bessere Instanz als ein Sprachmodell mit
+    /// vier Milliarden Gewichten. Die Bedingung „Komma unmittelbar davor"
+    /// trägt diese Zuverlässigkeit – ohne sie wäre der Wert zu hoch.
     private static func trailingTag(_ lowered: String) -> Double? {
         let core = lowered.trimmingCharacters(
             in: CharacterSet(charactersIn: " .!…")
         )
         for phrase in tagPhrasesWithoutMark where core.hasSuffix(", " + phrase) {
-            return 0.65
+            return 0.82
         }
         guard let last = core.split(whereSeparator: { $0.isWhitespace }).last else { return nil }
         let word = String(last).trimmingCharacters(in: CharacterSet.punctuationCharacters)
         if tagWordsWithoutMark.contains(word), core.hasSuffix(", " + word) {
-            return 0.65
+            return 0.82
         }
         return nil
     }

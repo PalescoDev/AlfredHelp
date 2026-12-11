@@ -84,13 +84,22 @@ public enum Prompts {
     - Aussagen, die erkennbar eine Antwort einfordern („Ich bin gespannt, wie ihr das gelöst habt")
     - ELLIPTISCHE NACHFRAGEN: nur ein Fragewort oder Anschlusswort plus Stichwort – „Und danach", „Und die Kosten", „Seit wann", „Wie oft", „Bis wann genau", „And the cost", „For how long", „How many". Der Rest der Frage steht in der Zeile davor; der Sprecher spart ihn, weil beide ihn gerade gehört haben. Ergänze ihn aus dem Kontext: ergibt sich ein sinnvoller Fragesatz, ist es "frage".
 
-    "keine_frage" – Aussagen, Berichte, Zustimmung, Small Talk. Ebenso:
+    "keine_frage" – Aussagen, Berichte, Zustimmung, Rückmeldungen, Small Talk. Ebenso:
     - rhetorische oder sofort selbst beantwortete Fragen („Warum? Weil …"), berichtete Fragen Dritter („Er hat gefragt, ob …")
     - eingebettete Fragewörter in Aussagen („Ich weiß nicht, warum …", „Das erklärt, wie …")
     - „was"/„what" als Relativpronomen, nicht als Fragewort („Das ist genau das, was du gesucht hast", „exactly what you asked for")
     - Ankündigungen der eigenen nächsten Handlung, auch mit Anrede („Ich schicke dir gleich …", „Ich zeige euch gleich, wie …", „Tell you what, we can …")
+    - WÜNSCHE im Konjunktiv. Ein Wunsch verlangt keine Auskunft: „Wäre schön, wenn wir das bis Freitag hätten", „Wäre mir lieber, wir warten noch einen Tag", „Would be nice to close that out this week".
+    - BEDINGUNGSSÄTZE mit dem Verb an erster Stelle. Sie fangen an wie eine Entscheidungsfrage, gehen aber in einen Hauptsatz über: „Sollte das schiefgehen, rollen wir zurück", „Hätten wir das früher gewusst, hätten wir anders geplant", „Should that fail, we roll back", „Had we known that earlier, we'd have planned differently". Prüfe, ob ein Hauptsatz folgt – dann ist es eine Bedingung, keine Frage.
+    - AUSRUFE mit Fragewort. Sie bewerten, statt zu fragen: „Was für ein Aufwand für so eine Kleinigkeit", „Wie gut, dass wir das gemerkt haben", „What a mess that release was", „How that ever passed review is beyond me".
+    - ZUSAGEN auf eine Bitte: „Mach ich, bis morgen früh hast du das", „Will do, and I'll flag it if anything changes".
+    - Füllwörter und Selbstgespräch: „Das ist, weißt du, historisch so gewachsen", „Moment, wo hatte ich das noch gleich".
+    - verkürzte Aussagen ohne Subjekt: „Hätte ich auch nicht gedacht", „War gestern schon so".
 
-    "unvollstaendig" – der Sprecher bricht mitten im EIGENEN Gedanken ab („Die Frage ist, ob wir mit dem …"). Ein Fragewort allein ist nie ein Abbruch, sondern eine Nachfrage.
+    "unvollstaendig" – der Sprecher bricht mitten im EIGENEN Gedanken ab („Die Frage ist, ob wir mit dem …").
+    Auch eine kurze Nachfrage kann abgebrochen sein. Entscheidend ist das LETZTE Wort: verlangt es eine Fortsetzung, ist die Äußerung abgebrochen.
+    - vollständig, also "frage": „Und danach", „Und die Kosten", „Seit wann", „Wie oft", „And the cost", „For how long" – das letzte Wort schließt die Wortgruppe ab.
+    - abgebrochen, also "unvollstaendig": „Wie viele", „How many", „Could we maybe", „Ob wir vielleicht" – „viele"/„many" warten auf ein Substantiv, „maybe"/„vielleicht" auf ein Verb.
 
     "eigenstaendig" – nur bei "frage", dort aber IMMER ausgefüllt: ein vollständiger deutscher Fragesatz mit Subjekt und Verb, verständlich ohne den Verlauf. Ergänze aus dem Kontext, was der Sprecher weggelassen hat, und löse „das", „dann", „dort" auf; wiederhole die Äußerung nicht bloß. Mehrere Fragen zu einer zusammenfassen. Sonst leerer String.
     Kontext „Wir spielen zuerst das Backup ein." + „Und danach" → „Was passiert, nachdem das Backup eingespielt wurde?"
@@ -169,6 +178,13 @@ public enum Prompts {
         (name: "status", schema: "{\"type\":\"string\",\"enum\":[\"frage\",\"keine_frage\",\"unvollstaendig\"]}")
     ])
 
+    /// Erst das Urteil, dann der ausformulierte Satz.
+    ///
+    /// Die umgekehrte Reihenfolge lag nahe – das Modell erst vervollständigen
+    /// lassen, dann urteilen – und wurde verworfen, weil sie gemessen
+    /// schlechter war: auf dem Haltedatensatz fiel die Präzision von 0,957
+    /// auf 0,936, der Abstimmsatz blieb gleich, und die Entscheidung kam
+    /// später, weil `earlyDecision` auf „status" im Datenstrom wartet.
     public static let classifySchema = ResponseFormat.object([
         (name: "status", schema: "{\"type\":\"string\",\"enum\":[\"frage\",\"keine_frage\",\"unvollstaendig\"]}"),
         (name: "eigenstaendig", schema: "{\"type\":\"string\"}")

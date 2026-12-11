@@ -416,6 +416,34 @@ struct FullPathBenchmarkTests {
 
     @Test("Precision, Recall und Latenz mit lokalem Modell")
     func fullPath() async throws {
+        try await measure(
+            examples: QuestionDataset.load(),
+            name: "Abstimmsatz",
+            reportFile: "Benchmarks/frage_report.txt"
+        )
+    }
+
+    /// Derselbe Pfad auf dem Haltedatensatz.
+    ///
+    /// Getrennt, weil nur er etwas beweist: auf dem Abstimmsatz sieht nach
+    /// ein paar Runden Prompt-Arbeit immer alles gut aus – dort sind die
+    /// Fehler ja bekannt. Der Haltedatensatz dreht zudem das Verhältnis um
+    /// (115 Nicht-Fragen zu 45 Fragen) und bestraft damit genau das, was eine
+    /// zu eifrige Erkennung anrichtet.
+    @Test("Precision, Recall und Latenz auf dem Haltedatensatz")
+    func fullPathHoldout() async throws {
+        try await measure(
+            examples: QuestionDataset.loadHoldout(),
+            name: "Haltedatensatz",
+            reportFile: "Benchmarks/frage_report_holdout.txt"
+        )
+    }
+
+    private func measure(
+        examples examplesProvider: @autoclosure () throws -> [QuestionDataset.Example],
+        name: String,
+        reportFile: String
+    ) async throws {
         guard ProcessInfo.processInfo.environment["ALFREDHELP_LLM_BENCH"] == "1" else {
             return   // opt-in only
         }
@@ -433,7 +461,7 @@ struct FullPathBenchmarkTests {
             think: false
         )
 
-        let examples = try QuestionDataset.load()
+        let examples = try examplesProvider()
         var truePositives = 0, falsePositives = 0, falseNegatives = 0, trueNegatives = 0
         var falsePositiveTexts: [String] = []
         var falseNegativeTexts: [String] = []
@@ -444,17 +472,22 @@ struct FullPathBenchmarkTests {
             let goldIsQuestion = example.label == "frage"
             var predictedQuestion = false
             var latency: Double = 0
+            // Welche Stufe hat entschieden? Ohne diese Zuordnung weiß man
+            // nach der Messung nicht, wo man ansetzen muss.
+            var decidedBy = "aus"
 
             switch TextUtilities.assessQuestion(example.text) {
             case .question(let confidence)
                 where confidence >= HeuristicBenchmarkTests.shortcut:
                 predictedQuestion = true
                 latency = 0
+                decidedBy = "sofort"
                 immediateCount += 1
 
             case .question(let confidence)
                 where confidence >= HeuristicBenchmarkTests.gate:
                 modelCount += 1
+                decidedBy = "modell"
                 let start = Clock.now()
                 let decided = DecisionBox()
                 let verdict = await QuestionClassifier.classify(
@@ -485,11 +518,11 @@ struct FullPathBenchmarkTests {
             if goldIsQuestion && predictedQuestion { truePositives += 1; latencies.append(latency) }
             if !goldIsQuestion && predictedQuestion {
                 falsePositives += 1
-                falsePositiveTexts.append(example.text)
+                falsePositiveTexts.append("[\(decidedBy)] \(example.text)")
             }
             if goldIsQuestion && !predictedQuestion {
                 falseNegatives += 1
-                falseNegativeTexts.append(example.text)
+                falseNegativeTexts.append("[\(decidedBy)] \(example.text)")
             }
             if !goldIsQuestion && !predictedQuestion { trueNegatives += 1 }
         }
@@ -501,7 +534,7 @@ struct FullPathBenchmarkTests {
         let p90 = sorted.isEmpty ? 0 : sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.9))]
 
         var report = """
-        Frageerkennung – voller Pfad (Heuristik + \(model))
+        Frageerkennung – voller Pfad (Heuristik + \(model)) – \(name)
         Beispiele        : \(examples.count)
         Sofort-Stufe     : \(immediateCount) (0 ms)
         Modell-Stufe     : \(modelCount)
@@ -525,7 +558,7 @@ struct FullPathBenchmarkTests {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
-            .appendingPathComponent("Benchmarks/frage_report.txt")
+            .appendingPathComponent(reportFile)
         try? report.write(to: reportURL, atomically: true, encoding: .utf8)
 
         #expect(precision >= 0.9)

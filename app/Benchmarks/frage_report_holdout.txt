@@ -1,0 +1,18 @@
+Frageerkennung – voller Pfad (Heuristik + gemma3:4b) – Haltedatensatz
+Beispiele        : 182
+Sofort-Stufe     : 36 (0 ms)
+Modell-Stufe     : 34
+─────────────────────────────────────
+Precision        : 0.957
+Recall           : 0.978
+False Positives  : 2
+False Negatives  : 1
+Latenz Median    : 0 ms
+Latenz p90       : 889 ms
+
+FP:
+  · [modell] Wie viele
+  · [modell] Could we maybe
+
+FN:
+  · [aus] I'd love to know what the actual error message was
