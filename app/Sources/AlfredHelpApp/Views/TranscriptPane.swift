@@ -18,6 +18,13 @@ struct TranscriptPane: View {
     @Binding var hasUnseenContent: Bool
     @Binding var scrollPosition: TranscriptScrollTarget?
 
+    /// Läuft gerade ein Sprung, den die Ansicht selbst ausgelöst hat?
+    ///
+    /// Ohne diese Unterscheidung beendet der Sprung sich selbst: er bewegt die
+    /// Liste, `onScrollPhaseChange` meldet Bewegung, und das Folgen wird wieder
+    /// abgeschaltet – der Knopf sprang ans Ende und hielt sofort wieder an.
+    @State private var isJumpingToLive = false
+
     var body: some View {
         ScrollViewReader { proxy in
             ZStack(alignment: .bottomTrailing) {
@@ -66,7 +73,10 @@ struct TranscriptPane: View {
                 }
                 .scrollPosition(id: $scrollPosition)
                 .onScrollPhaseChange { _, phase in
-                    if phase == .interacting {
+                    // Nur das Zutun des Nutzers beendet das Folgen. Ein Sprung,
+                    // den der Knopf ausgelöst hat, bewegt die Liste ebenfalls –
+                    // und hätte sich sonst selbst abgewürgt.
+                    if phase == .interacting, !isJumpingToLive {
                         isFollowingLive = false
                     }
                 }
@@ -75,6 +85,7 @@ struct TranscriptPane: View {
                     Button {
                         isFollowingLive = true
                         hasUnseenContent = false
+                        scrollToEnd(proxy, animated: true)
                         scrollToEndAfterLayout(proxy, animated: true)
                     } label: {
                         Label(
@@ -148,11 +159,28 @@ struct TranscriptPane: View {
     }
 
     private func scrollToEnd(_ proxy: ScrollViewProxy, animated: Bool) {
+        // Zuerst die Bindung, dann der Sprung – und das ist nicht Geschmack.
+        // `scrollPosition` ist für die Liste maßgebend: solange dort die Zeile
+        // steht, die der Nutzer oben hatte, stellt SwiftUI in der nächsten
+        // Layoutrunde genau diese Zeile wieder her und zieht den Sprung zurück.
+        // Genau das war am Knopf zu sehen: er sprang ans Ende und wurde sofort
+        // wieder nach oben geholt. Den Wert überschreibt SwiftUI danach selbst
+        // mit der oben sichtbaren Zeile; er muss im Moment des Sprungs nur
+        // nicht mehr auf die alte Stelle zeigen.
+        scrollPosition = .liveEnd
+
+        isJumpingToLive = true
         let scroll = { proxy.scrollTo(TranscriptScrollTarget.liveEnd, anchor: .bottom) }
         if animated && !reduceMotion {
             withAnimation(.easeOut(duration: 0.18), scroll)
         } else {
             scroll()
+        }
+        // Etwas länger als die Animation: erst danach gilt Bewegung wieder als
+        // Zutun des Nutzers.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            isJumpingToLive = false
         }
     }
 
