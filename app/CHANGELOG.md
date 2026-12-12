@@ -34,6 +34,38 @@ Dieses Protokoll folgt [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Der Vertrag „Kontextualisierte Frage ersetzt den laufenden Ollama-Prompt" verlangt den Austausch nicht mehr sofort, sondern sobald der laufende Aufruf sein erstes Token geliefert hat. Dass er bis dahin nicht abgerissen wird, hält ein eigener Test fest. Beide Hälften liegen in `AutoAnswerRegressionTests.swift` und `PipelineTests.swift`.
 
+### Hinzugefügt
+
+- **Ein lesbares Transskript neben den Protokollen.** Neben den JSON-Dateien entsteht `Transskript.md`: neuestes Gespräch zuerst, mit Datum, Dauer, Zahl der Äußerungen und Ausgangssprache. Die Datei wird bei jedem Speichern vollständig neu erzeugt statt fortgeschrieben – so kann sie nicht doppelt schreiben oder aus der Sortierung laufen, und das JSON bleibt die Quelle. Scheitert sie, geht kein Gespräch verloren. Der Originalwortlaut steht nur da, wo er von der Übersetzung abweicht.
+- **Das lokale Modell gliedert das Transskript nach Themen.** Es bekommt die Äußerungen nummeriert und gibt ausschließlich Überschriften samt Nummern zurück, nie Gesprächstext; gerendert wird aus den echten Äußerungen. Damit kann es nichts erfinden und nichts umformulieren. Stimmt eine Nummer nicht, fehlt sie oder kommt sie doppelt, fällt die ganze Gliederung weg und die Datei bleibt chronologisch. Ein Abschnitt fasst mindestens zwei Äußerungen – Überschriften über einzelnen Sätzen sagen weniger als der Satz. Vier Läufe gegen `gemma3:4b` ergaben dieselbe Einteilung, 6,9 s kalt und 4,2 s warm.
+- **Rückfrage beim Beenden und Rettung nach einem Absturz.** Wer die App mit einem noch ungesicherten Gespräch beendet, wird gefragt: speichern und beenden, ohne Speichern beenden, oder abbrechen. Weil bei einem Absturz niemand mehr fragen kann, schreibt die App während der Sitzung alle 15 Sekunden eine Rettungskopie und bietet sie beim nächsten Start an. Beim ordentlichen Beenden wird die Kopie entfernt. Wer das Mitschreiben abgeschaltet hat, bekommt weder Rettungskopie noch Rückfrage.
+- **Der Protokollordner ist frei wählbar.** In den Einstellungen unter „Protokolle" stehen Pfad, Zahl der gesicherten Gespräche und die Knöpfe „Ordner wählen …", „Vorgabe" und „Im Finder zeigen". Fällt der Ordner weg – Platte abgezogen, Projekt verschoben –, schreibt die App in die Vorgabe und sagt es; die Einstellung bleibt stehen. Bereits gesicherte Gespräche werden nicht verschoben.
+
+### Behoben
+
+- **Der Knopf „Zum Live-Gespräch" sprang sofort wieder zurück.** `scrollTo` bewegte die Liste, doch `.scrollPosition(id:)` hielt weiter die alte Zeile und zog sie beim nächsten Layout zurück – bei laufendem Gespräch im Sekundentakt. Der Knopf setzt jetzt die gebundene Position selbst. Zusätzlich beendete das Zurückspringen durch seine eigene Bewegung das Folgen wieder: während des Sprungs ignoriert die App die Rollphase.
+- **Die Frageerkennung hielt jede dritte Aussage für eine Frage.** Vier Satzfamilien fehlten im Prompt vollständig: Wünsche im Konjunktiv („Wäre schön, wenn wir das bis Freitag hätten"), Bedingungssätze mit Verb vorn („Sollte das schiefgehen, rollen wir zurück"), Ausrufe mit Fragewort („Was für ein Aufwand") und Zusagen („Mach ich, bis morgen hast du das"). Außerdem entscheidet bei einem abgebrochenen Satz jetzt das letzte Wort statt einer Pauschalregel: „Und danach" schließt ab und ist eine Frage, „Wie viele" wartet auf ein Substantiv und ist ein Abbruch. Gemessen auf 217 bis dahin nie gemessenen Beispielen: **Precision 0,614 → 0,857, Fehlalarme 34 → 9**, Trefferquote unverändert 0,964.
+- **Rückversicherungen am Satzende blieben stumm und kosteten Zeit.** „…, korrekt" und „…, gell" lagen knapp unter der Abkürzungsschwelle, gingen deshalb ans Modell – und wurden dort zu Aussagen erklärt. Sie werden jetzt ohne Modell entschieden. Auf dem Abstimmsatz steigt die Trefferquote auf **1,000**, und der Median bis zur Entscheidung fällt von **544 ms auf 187 ms**.
+- **Die schlanken Prompts der Sofort- und Bestätigungsstufe kannten die vier Familien nicht** und waren damit im Livebetrieb schlechter als die Stufe dahinter. Jetzt nachgezogen, im Stil der jeweiligen Stufe statt als Kopie: die Bestätigungsstufe kommt mit einem Satz plus einem durchgerechneten Beispiel aus (289 Token gegen 1151 der vollen Stufe).
+- **Tests schrieben in den echten Protokollordner des Nutzers.** `ArchiveTests` legte seine Dateien unter `~/Library/Application Support/AlfredHelp/Protokolle` ab. Jeder Testlauf bekommt jetzt ein eigenes temporäres Verzeichnis.
+- **Halb so viele Protokolle ließen sich nicht mehr lesen.** Der erzeugte Decoder verlangte `erstelltMit`, obwohl das Feld einen Vorgabewert hat – ältere Dateien ohne dieses Feld fielen stillschweigend aus der Übersicht. Fehlende Felder werden jetzt übersprungen.
+
+### Gemessen
+
+- **Verglichen wurde mit eingespieltem Altstand**, nicht mit zitierten Zahlen: dieselbe Maschine, dasselbe Modell, dieselben Datensätze.
+
+| | vorher | nachher |
+|---|---|---|
+| Fehlalarme (217 Fälle) | 34 | 9 |
+| Precision Haltedatensatz | 0,614 | 0,857 |
+| Übersehene Fragen (241 Fälle) | 2 | 0 |
+| Recall Abstimmsatz | 0,986 | 1,000 |
+| Recall Haltedatensatz | 0,964 | 0,964 |
+| Entscheidung bis Median | 544 ms | 187 ms |
+
+- Der Haltedatensatz wuchs von 182 auf 217 Beispiele und wurde zuvor nie gemessen. Neun Fehlalarme bleiben, alle aus neu formulierten Fällen derselben vier Familien: der Prompt hat die Wortlaute gelernt, nicht die Muster. Sie sind namentlich geduldet, damit kein *anderer* Fehlalarm unbemerkt dazukommt.
+- **358 Tests in 66 Suiten**, Release-Bau mit `-warnings-as-errors`.
+
 ## [1.0.1] – 2026-11-05
 
 ### Behoben

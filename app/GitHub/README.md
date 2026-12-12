@@ -13,6 +13,21 @@
 - Sie übersetzt live ins Deutsche und erkennt Fragen.
 - Sie schlägt kurze Antworten vor.
 - Sie kann das eigene Fenster bei einer Bildschirmfreigabe verbergen.
+- Sie schreibt das Gespräch auf Wunsch lokal mit und legt es als lesbares Transskript ab.
+
+## So sieht es aus
+
+![Das Overlay vor dem Start: links das Gespräch, rechts die Antwortvorschläge](app/docs/bilder/overlay.jpg)
+
+*Das Overlay. Die Kopfzeile trägt nur Start und den Pegel; alles Weitere liegt in der Menüleiste.*
+
+![Einstellungen mit dem Abschnitt Protokolle und der Ordnerwahl](app/docs/bilder/einstellungen-protokolle.jpg)
+
+*Protokolle lassen sich abschalten, und der Zielordner ist frei wählbar.*
+
+![Der Einstellungsbereich Datenschutz](app/docs/bilder/datenschutz.jpg)
+
+*Was den Mac verlässt: nichts.*
 
 ## KI-Unterstützung
 
@@ -36,7 +51,7 @@ Beim ersten Start richtet AlfredHelp fehlende Komponenten ein. Dafür braucht es
 - Mithören startet erst nach einem Klick. Der Autostart ist standardmäßig aus.
 - Der Ton wird verarbeitet, aber nicht als Audiodatei gespeichert.
 - Spracherkennung, Übersetzung und Antworten laufen lokal.
-- Gesprächsprotokolle werden unter `~/Library/Application Support/AlfredHelp/Protokolle` gespeichert. Du kannst das in den Einstellungen abschalten.
+- Gesprächsprotokolle werden beim Stoppen unter `~/Library/Application Support/AlfredHelp/Protokolle` gespeichert; der Ordner lässt sich in den Einstellungen ändern. Du kannst das Mitschreiben auch ganz abschalten.
 - macOS verwaltet die nötige Freigabe. AlfredHelp fragt sie höchstens einmal ab.
 
 ## Bedienung
