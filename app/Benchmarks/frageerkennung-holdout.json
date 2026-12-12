@@ -1,5 +1,5 @@
 {
-  "beschreibung": "HALTEDATENSATZ für die Frageerkennung – bewusst getrennt von frageerkennung.json. Gleiches Format (label: frage | keine | unvollstaendig, kontext = vorangegangene Gesprächszeile). Dieser Satz wurde NICHT zum Abstimmen der Heuristik benutzt und wurde geschrieben, bevor der Regelcode in TextUtilities.swift gelesen wurde – genau deshalb taugt er als Grundlage für eine Aussage über sofortige Fehlalarme. Schwerpunkt liegt bewusst auf Nicht-Fragen, die in Besprechungen fast wie Fragen klingen: Zustimmung, Zusagen, laut Gedachtes, Wiederholungen, Aufzählungen, höfliche Konjunktivsätze, Selbstgespräche, Konditionalsätze und indirekte Rede – deutsch und englisch.",
+  "beschreibung": "HALTEDATENSATZ für die Frageerkennung – bewusst getrennt von frageerkennung.json. Gleiches Format (label: frage | keine | unvollstaendig, kontext = vorangegangene Gesprächszeile). Dieser Satz wurde NICHT zum Abstimmen der Heuristik benutzt und wurde geschrieben, bevor der Regelcode in TextUtilities.swift gelesen wurde – genau deshalb taugt er als Grundlage für eine Aussage über sofortige Fehlalarme. Schwerpunkt liegt bewusst auf Nicht-Fragen, die in Besprechungen fast wie Fragen klingen: Zustimmung, Zusagen, laut Gedachtes, Wiederholungen, Aufzählungen, höfliche Konjunktivsätze, Selbstgespräche, Konditionalsätze und indirekte Rede – deutsch und englisch. WIDERSPRUCH GEKLÄRT (How many / Wie viele): Ein alleinstehendes Fragewort ohne Satzzeichen ist nur dann \"frage\", wenn sein Text für sich eine abgeschlossene Wendung ist und damit schon feststeht, WORÜBER gefragt wird – \"Wie oft\", \"Seit wann\", \"Wie lange\", \"For how long\", \"And the cost\". Steht am Ende ein Wort, das seine Ergänzung noch braucht (Artikel, Präposition, Modalverb, zählendes \"wie viele\"/\"how many\" ohne Substantiv), ist es \"unvollstaendig\". Begründet ist das am Verhalten der App, nicht an der Grammatik: \"unvollstaendig\" führt in UtteranceStitcher auf den weiten Halt (maximumGapSeconds 2,6 s, und zusammengefügt wird auch ohne brauchbare Zeitachse), und AssistantPipeline.scheduleFragmentReassessment legt nach maximumHoldSeconds + 1 = 9 s noch einmal das Modell darauf, das die Auslassung zu einer selbständigen Frage ausschreibt – es geht also keine Frage verloren, sie kommt im schlechtesten Fall später. \"frage\" dagegen ist unwiderruflich: commitAutomaticAnswer antwortet sofort auf einen halben Satz, und der Rest wird nur noch auf dem engen Halt (isTight: sentenceEndGapSeconds 0,6 s UND Zeitachse nötig) festgehalten. Bei einem prefix-ambigen Anfang ist die teure Richtung also \"frage\". Diese Lesart war die des Haltedatensatzes; der Abstimmsatz ist ihr angeglichen worden (\"How many\" dort jetzt fragment). ERWEITERUNG: Dazugekommen (\"neu\": true) sind die vier Familien, an denen dieser Satz den auf den Abstimmsatz überangepassten Prompt zu Fall gebracht hat – Wünsche im Konjunktiv (konjunktiv-wunsch), Bedingungssätze mit Verb an erster Stelle (verbfirst-bedingung), Ausrufe mit Fragewort (ausruf) und Zusagen (zusage). Alle Beispiele sind neu formuliert, keine Umstellungen der schon vorhandenen, und jede Familie bringt neben den Nicht-Fragen auch echte Fragen derselben Bauart mit: \"Wäre praktisch, wenn …\" gegen \"Wäre es denkbar, …?\", \"Reicht die Zeit nicht, lassen wir …\" gegen \"Reicht die Zeit überhaupt noch …\", \"Wie oft wir das erklärt haben.\" gegen \"Wie oft kommt das rein?\", \"Mach ich gleich, …\" gegen \"Mach ich das selbst oder …?\". Ohne diese Gegenstücke könnte ein Prompt die Familien schlicht pauschal verwerfen und hätte hier bestanden. Das Übergewicht der Nicht-Fragen bleibt dabei erhalten (vorher 115:45, nachher 139:56 – jeweils rund 2,5:1).",
   "beispiele": [
     {
       "text": "Wann kriegen wir die Zahlen aus dem Controlling?",
@@ -1274,6 +1274,286 @@
       "lang": "en",
       "label": "unvollstaendig",
       "kategorie": "fragment"
+    },
+    {
+      "text": "Wäre praktisch, wenn der Export die Summen gleich mitliefert.",
+      "kontext": "Ich rechne die Spalten jedes Mal von Hand nach.",
+      "lang": "de",
+      "label": "keine",
+      "kategorie": "konjunktiv-wunsch",
+      "neu": true
+    },
+    {
+      "text": "Ich hätte gern eine Ansicht, die man ohne Anmeldung aufrufen kann.",
+      "kontext": "Die Zahlen liegen im internen Portal.",
+      "lang": "de",
+      "label": "keine",
+      "kategorie": "konjunktiv-wunsch",
+      "neu": true
+    },
+    {
+      "text": "Schön wäre natürlich, wenn der Build unter zehn Minuten bleibt.",
+      "kontext": "Ein Durchlauf dauert inzwischen eine Viertelstunde.",
+      "lang": "de",
+      "label": "keine",
+      "kategorie": "konjunktiv-wunsch",
+      "neu": true
+    },
+    {
+      "text": "Would be handy if the export carried the totals as well.",
+      "kontext": "I add up the columns by hand every time.",
+      "lang": "en",
+      "label": "keine",
+      "kategorie": "konjunktiv-wunsch",
+      "neu": true
+    },
+    {
+      "text": "I'd like a view that works without logging in.",
+      "kontext": "The numbers only live in the internal portal.",
+      "lang": "en",
+      "label": "keine",
+      "kategorie": "konjunktiv-wunsch",
+      "neu": true
+    },
+    {
+      "text": "Ideally the build would stay under ten minutes.",
+      "kontext": "A full run takes a quarter of an hour now.",
+      "lang": "en",
+      "label": "keine",
+      "kategorie": "konjunktiv-wunsch",
+      "neu": true
+    },
+    {
+      "text": "Wäre es denkbar, den Export um die Summenspalte zu erweitern?",
+      "kontext": "Die Spalten rechnet bisher jeder selbst nach.",
+      "lang": "de",
+      "label": "frage",
+      "kategorie": "konjunktiv-wunsch",
+      "neu": true
+    },
+    {
+      "text": "Hättest du eine Idee, wie wir den Build unter zehn Minuten bringen",
+      "kontext": "Ein Durchlauf dauert inzwischen eine Viertelstunde.",
+      "lang": "de",
+      "label": "frage",
+      "kategorie": "konjunktiv-wunsch",
+      "neu": true
+    },
+    {
+      "text": "Would it be possible to add a totals column to the export?",
+      "kontext": "Everyone adds up the columns themselves today.",
+      "lang": "en",
+      "label": "frage",
+      "kategorie": "konjunktiv-wunsch",
+      "neu": true
+    },
+    {
+      "text": "Käme der Kunde doch noch mit Änderungen, verschieben wir die Abnahme.",
+      "kontext": "Die Abnahme ist für Dienstag angesetzt.",
+      "lang": "de",
+      "label": "keine",
+      "kategorie": "verbfirst-bedingung",
+      "neu": true
+    },
+    {
+      "text": "Reicht die Zeit nicht, lassen wir den zweiten Teil weg.",
+      "kontext": "Wir haben noch eine halbe Stunde.",
+      "lang": "de",
+      "label": "keine",
+      "kategorie": "verbfirst-bedingung",
+      "neu": true
+    },
+    {
+      "text": "Wäre das Zertifikat abgelaufen, hätten die Clients längst gemeckert.",
+      "kontext": "Beschwert hat sich bisher niemand.",
+      "lang": "de",
+      "label": "keine",
+      "kategorie": "verbfirst-bedingung",
+      "neu": true
+    },
+    {
+      "text": "Should the vendor miss the date again, we switch to the fallback.",
+      "kontext": "They have slipped twice already.",
+      "lang": "en",
+      "label": "keine",
+      "kategorie": "verbfirst-bedingung",
+      "neu": true
+    },
+    {
+      "text": "Had the import finished, we would be reading the report by now.",
+      "kontext": "We are still waiting on yesterday's data.",
+      "lang": "en",
+      "label": "keine",
+      "kategorie": "verbfirst-bedingung",
+      "neu": true
+    },
+    {
+      "text": "Were the certificate expired, the clients would have complained.",
+      "kontext": "Nobody has reported anything so far.",
+      "lang": "en",
+      "label": "keine",
+      "kategorie": "verbfirst-bedingung",
+      "neu": true
+    },
+    {
+      "text": "Könnten wir die Abnahme verschieben, falls der Kunde noch Änderungen bringt?",
+      "kontext": "Der Termin für die Abnahme steht auf Dienstag.",
+      "lang": "de",
+      "label": "frage",
+      "kategorie": "verbfirst-bedingung",
+      "neu": true
+    },
+    {
+      "text": "Reicht die Zeit überhaupt noch für den zweiten Teil",
+      "kontext": "Es sind noch dreißig Minuten übrig.",
+      "lang": "de",
+      "label": "frage",
+      "kategorie": "verbfirst-bedingung",
+      "neu": true
+    },
+    {
+      "text": "Should we set up the fallback now or wait for their answer?",
+      "kontext": "The vendor has already slipped twice.",
+      "lang": "en",
+      "label": "frage",
+      "kategorie": "verbfirst-bedingung",
+      "neu": true
+    },
+    {
+      "text": "Wie oft wir das jetzt schon erklärt haben.",
+      "kontext": "Die gleiche Rückfrage kommt jede Woche neu.",
+      "lang": "de",
+      "label": "keine",
+      "kategorie": "ausruf",
+      "neu": true
+    },
+    {
+      "text": "Was wir da an Zeit verbrannt haben.",
+      "kontext": "Zwei Wochen für eine Zeile Konfiguration.",
+      "lang": "de",
+      "label": "keine",
+      "kategorie": "ausruf",
+      "neu": true
+    },
+    {
+      "text": "Wie wir da letztes Mal durchgekommen sind, ist mir bis heute ein Rätsel.",
+      "kontext": "Der Freitag war extrem knapp.",
+      "lang": "de",
+      "label": "keine",
+      "kategorie": "ausruf",
+      "neu": true
+    },
+    {
+      "text": "How many hours that one line cost us.",
+      "kontext": "Two weeks went into a single config change.",
+      "lang": "en",
+      "label": "keine",
+      "kategorie": "ausruf",
+      "neu": true
+    },
+    {
+      "text": "What a difference that index made.",
+      "kontext": "The query returns twenty times faster now.",
+      "lang": "en",
+      "label": "keine",
+      "kategorie": "ausruf",
+      "neu": true
+    },
+    {
+      "text": "Why we ever shipped it like that, I have no idea.",
+      "kontext": "The old form had nine required fields.",
+      "lang": "en",
+      "label": "keine",
+      "kategorie": "ausruf",
+      "neu": true
+    },
+    {
+      "text": "Wie oft kommt diese Rückfrage inzwischen rein?",
+      "kontext": "Das Thema taucht ständig wieder auf.",
+      "lang": "de",
+      "label": "frage",
+      "kategorie": "ausruf",
+      "neu": true
+    },
+    {
+      "text": "How many hours did we end up putting into it?",
+      "kontext": "The config change dragged on for two weeks.",
+      "lang": "en",
+      "label": "frage",
+      "kategorie": "ausruf",
+      "neu": true
+    },
+    {
+      "text": "Mach ich gleich, dann hast du es vor dem Termin.",
+      "kontext": "Die Folien müssten noch gegengelesen werden.",
+      "lang": "de",
+      "label": "keine",
+      "kategorie": "zusage",
+      "neu": true
+    },
+    {
+      "text": "Übernehme ich, das ist schnell erledigt.",
+      "kontext": "Die Tabelle muss noch aktualisiert werden.",
+      "lang": "de",
+      "label": "keine",
+      "kategorie": "zusage",
+      "neu": true
+    },
+    {
+      "text": "Geb ich weiter, der Betrieb kümmert sich dann drum.",
+      "kontext": "Das müsste eigentlich jemand aus dem Betrieb wissen.",
+      "lang": "de",
+      "label": "keine",
+      "kategorie": "zusage",
+      "neu": true
+    },
+    {
+      "text": "On it, you'll have it before the meeting.",
+      "kontext": "The slides still need a second pair of eyes.",
+      "lang": "en",
+      "label": "keine",
+      "kategorie": "zusage",
+      "neu": true
+    },
+    {
+      "text": "Count me in for the Thursday slot.",
+      "kontext": "We need one more reviewer.",
+      "lang": "en",
+      "label": "keine",
+      "kategorie": "zusage",
+      "neu": true
+    },
+    {
+      "text": "Sure, I'll wire that up this afternoon.",
+      "kontext": "The webhook still points at the old host.",
+      "lang": "en",
+      "label": "keine",
+      "kategorie": "zusage",
+      "neu": true
+    },
+    {
+      "text": "Mach ich das selbst oder gibst du es weiter?",
+      "kontext": "Das Ticket liegt seit drei Tagen unberührt da.",
+      "lang": "de",
+      "label": "frage",
+      "kategorie": "zusage",
+      "neu": true
+    },
+    {
+      "text": "Übernehme ich die Tabelle, oder macht das jemand aus dem Team",
+      "kontext": "Die Zahlen in der Tabelle sind von letztem Monat.",
+      "lang": "de",
+      "label": "frage",
+      "kategorie": "zusage",
+      "neu": true
+    },
+    {
+      "text": "Do you want me to take that one, or is someone else on it?",
+      "kontext": "Nobody has picked up the migration ticket.",
+      "lang": "en",
+      "label": "frage",
+      "kategorie": "zusage",
+      "neu": true
     }
   ]
 }

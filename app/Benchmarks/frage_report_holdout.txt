@@ -1,18 +1,52 @@
 Frageerkennung – voller Pfad (Heuristik + gemma3:4b) – Haltedatensatz
-Beispiele        : 182
-Sofort-Stufe     : 36 (0 ms)
-Modell-Stufe     : 34
+Beispiele        : 217
+Sofort-Stufe     : 40 (0 ms)
+Modell-Stufe     : 54
 ─────────────────────────────────────
-Precision        : 0.957
-Recall           : 0.978
-False Positives  : 2
-False Negatives  : 1
+Precision        : 0.614
+Recall           : 0.964
+False Positives  : 34 (davon offene Prompt-Defekte: 9)
+Precision o. d.  : 0.684
+False Negatives  : 2
 Latenz Median    : 0 ms
-Latenz p90       : 889 ms
+Latenz p90       : 1577 ms
 
 FP:
-  · [modell] Wie viele
-  · [modell] Could we maybe
+  · [modell] Mach ich, bis morgen früh hast du das.
+  · [modell] Will do, and I'll flag it if anything changes.
+  · [modell] Moment, wo hatte ich das noch gleich.
+  · [modell] Wäre schön, wenn wir das bis Freitag hätten.
+  · [modell] Wäre mir lieber, wir warten noch einen Tag.
+  · [modell] Would be nice to close that out this week.
+  · [modell] Sollte das schiefgehen, rollen wir einfach zurück.
+  · [modell] Wäre der Import gestern durchgelaufen, hätten wir das Problem nicht.
+  · [modell] Hätten wir das früher gewusst, hätten wir anders geplant.
+  · [modell] Should that fail, we roll back.
+  · [modell] Had we known that earlier, we'd have planned differently.
+  · [modell] Das ist, weißt du, historisch so gewachsen.
+  · [modell] Wie gut, dass wir das rechtzeitig gemerkt haben.
+  · [modell] Was für ein Aufwand für so eine Kleinigkeit.
+  · [modell] What a mess that release was.
+  · [modell] How that ever passed review is beyond me.
+  · [modell] Hätte ich auch nicht gedacht.
+  · [modell] War gestern schon so.
+  · [modell] [offener Prompt-Defekt] Wie viele
+  · [modell] [offener Prompt-Defekt] Could we maybe
+  · [modell] [offener Prompt-Defekt] Wäre praktisch, wenn der Export die Summen gleich mitliefert.
+  · [modell] [offener Prompt-Defekt] Would be handy if the export carried the totals as well.
+  · [modell] Reicht die Zeit nicht, lassen wir den zweiten Teil weg.
+  · [modell] Wäre das Zertifikat abgelaufen, hätten die Clients längst gemeckert.
+  · [modell] Should the vendor miss the date again, we switch to the fallback.
+  · [modell] Had the import finished, we would be reading the report by now.
+  · [modell] Were the certificate expired, the clients would have complained.
+  · [modell] [offener Prompt-Defekt] Wie oft wir das jetzt schon erklärt haben.
+  · [modell] [offener Prompt-Defekt] Was wir da an Zeit verbrannt haben.
+  · [modell] [offener Prompt-Defekt] Wie wir da letztes Mal durchgekommen sind, ist mir bis heute ein Rätsel.
+  · [modell] [offener Prompt-Defekt] How many hours that one line cost us.
+  · [modell] [offener Prompt-Defekt] What a difference that index made.
+  · [modell] Why we ever shipped it like that, I have no idea.
+  · [modell] Mach ich gleich, dann hast du es vor dem Termin.
 
 FN:
   · [aus] I'd love to know what the actual error message was
+  · [aus] Übernehme ich die Tabelle, oder macht das jemand aus dem Team

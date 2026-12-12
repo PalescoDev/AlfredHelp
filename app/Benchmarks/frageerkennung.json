@@ -1,5 +1,5 @@
 {
-  "beschreibung": "Gelabelte Äußerungen für die Frageerkennung. label: frage | keine | unvollstaendig. kontext = vorangegangene Gesprächszeile(n). Wird von den Swift-Tests UND dem LLM-Benchmark geladen – eine Quelle, keine Doppelpflege. Beispiele mit \"neu\": true kamen mit der Erweiterung der Frageerkennung dazu (indirekte Fragen, Aufforderungen in Aussageform, Anhängselfragen ohne Fragezeichen, elliptische Nachfragen, Höflichkeitsformen) – samt der dazugehörigen Negativbeispiele.",
+  "beschreibung": "Gelabelte Äußerungen für die Frageerkennung. label: frage | keine | unvollstaendig. kontext = vorangegangene Gesprächszeile(n). Wird von den Swift-Tests UND dem LLM-Benchmark geladen – eine Quelle, keine Doppelpflege. Beispiele mit \"neu\": true kamen mit der Erweiterung der Frageerkennung dazu (indirekte Fragen, Aufforderungen in Aussageform, Anhängselfragen ohne Fragezeichen, elliptische Nachfragen, Höflichkeitsformen) – samt der dazugehörigen Negativbeispiele. WIDERSPRUCH GEKLÄRT (How many / Wie viele): Ein alleinstehendes Fragewort ohne Satzzeichen ist nur dann \"frage\", wenn sein Text für sich eine abgeschlossene Wendung ist und damit schon feststeht, WORÜBER gefragt wird – \"Wie oft\", \"Seit wann\", \"Wie lange\", \"For how long\", \"And the cost\". Steht am Ende ein Wort, das seine Ergänzung noch braucht (Artikel, Präposition, Modalverb, zählendes \"wie viele\"/\"how many\" ohne Substantiv), ist es \"unvollstaendig\". Begründet ist das am Verhalten der App, nicht an der Grammatik: \"unvollstaendig\" führt in UtteranceStitcher auf den weiten Halt (maximumGapSeconds 2,6 s, und zusammengefügt wird auch ohne brauchbare Zeitachse), und AssistantPipeline.scheduleFragmentReassessment legt nach maximumHoldSeconds + 1 = 9 s noch einmal das Modell darauf, das die Auslassung zu einer selbständigen Frage ausschreibt – es geht also keine Frage verloren, sie kommt im schlechtesten Fall später. \"frage\" dagegen ist unwiderruflich: commitAutomaticAnswer antwortet sofort auf einen halben Satz, und der Rest wird nur noch auf dem engen Halt (isTight: sentenceEndGapSeconds 0,6 s UND Zeitachse nötig) festgehalten. Bei einem prefix-ambigen Anfang ist die teure Richtung also \"frage\".",
   "beispiele": [
     {
       "text": "Wie lange dauert die Migration der Datenbank?",
@@ -964,8 +964,9 @@
       "text": "How many",
       "kontext": "We lost some requests during the deploy.",
       "lang": "en",
-      "label": "frage",
-      "kategorie": "ellipse"
+      "label": "unvollstaendig",
+      "kategorie": "fragment",
+      "begruendung": "Umgelabelt von frage/ellipse. \"How many\" ist kein abgeschlossenes Fragewort, sondern ein zählendes Determinativ ohne Kopfnomen – anders als \"How often\" oder \"Since when\", bei denen das Fragewort die gefragte Größe selbst benennt. Ohne das Nomen müsste das Modell raten, was gezählt wird (Requests? Minuten? Kunden?), und eine sofortige Antwort darauf ist nicht zurückzunehmen. Der Haltedatensatz führt \"Wie viele\" und \"How many of the\" aus demselben Grund als fragment; dies war die letzte Stelle, an der die beiden Sätze sich widersprachen."
     },
     {
       "text": "Bitte erklären Sie kurz den Rollback-Prozess.",

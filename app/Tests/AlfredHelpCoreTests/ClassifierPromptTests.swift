@@ -745,3 +745,140 @@ private final class EarlyDecisionBox: @unchecked Sendable {
         lock.withLock { value }
     }
 }
+
+
+// MARK: - Die vier Familien über alle drei Prompt-Stufen
+//
+// Warum eine eigene Messung und nicht der volle Pfad: die vier Familien
+// (Konjunktiv-Wunsch, Bedingungssatz mit Verb an erster Stelle, Ausruf mit
+// Fragewort, Zusage auf eine Bitte) erreichen in der Heuristik höchstens 0,75
+// und liegen damit EINE Sprosse unter `questionCertaintyShortcut` (0,78).
+// `frage_report*.txt` schickt sie deshalb ausschließlich an `Stage.full`; über
+// die beiden schlanken Stufen sagt der volle Pfad nichts. Gemessen wird hier
+// also, was im Betrieb zählt, sobald eine dieser Äußerungen doch in den
+// Sofort- oder Bestätigungspfad gerät: ob die Stufe sie als Nicht-Frage
+// erkennt.
+//
+// Die Sätze sind absichtlich NICHT aus `Benchmarks/*.json` entnommen und auch
+// nicht aus den Prompts – sonst misst die Messung den eigenen Spickzettel.
+struct FamilyCase: Sendable {
+    let family: String
+    let text: String
+    let context: String
+    /// Erwartet wird nur „Frage" oder „keine Frage": zwischen
+    /// `keine_frage` und `unvollstaendig` unterscheidet keine der beiden
+    /// schlanken Stufen verlässlich, und im Betrieb hat der Unterschied
+    /// dort keine Folge – beides verhindert die Antwort.
+    let expectsQuestion: Bool
+}
+
+@Suite("Frageerkennung – die vier Familien je Stufe")
+struct FamilyStageBenchmarkTests {
+
+    static let cases: [FamilyCase] = [
+        // Konjunktiv-Wunsch: verlangt keine Auskunft, sondern äußert einen Wunsch.
+        .init(family: "wunsch", text: "Wäre praktisch, wenn der Export schon morgen durchläuft",
+              context: "Wir ziehen die Daten im Moment von Hand um.", expectsQuestion: false),
+        .init(family: "wunsch", text: "Wäre mir lieber, wir nehmen den kleineren Zuschnitt",
+              context: "Zur Wahl stehen zwei Zuschnitte.", expectsQuestion: false),
+        .init(family: "wunsch", text: "Would be good to have those numbers before the call",
+              context: "The call is at four.", expectsQuestion: false),
+        // Bedingungssatz mit Verb an erster Stelle: beginnt wie eine
+        // Entscheidungsfrage, geht aber in einen Hauptsatz über.
+        .init(family: "bedingung", text: "Sollte der Build rot werden, nehmen wir den Vortagsstand",
+              context: "Die Pipeline läuft gerade durch.", expectsQuestion: false),
+        .init(family: "bedingung", text: "Hätten wir das früher gesehen, wäre der Aufwand kleiner",
+              context: "Der Fehler steckte seit drei Wochen im Code.", expectsQuestion: false),
+        .init(family: "bedingung", text: "Should the import stall, we switch to the manual list",
+              context: "The nightly import starts at two.", expectsQuestion: false),
+        .init(family: "bedingung", text: "Had we booked earlier, it would have been cheaper",
+              context: "The flights went up again.", expectsQuestion: false),
+        // Ausruf mit Fragewort: bewertet, statt zu fragen.
+        .init(family: "ausruf", text: "Was für ein Theater um eine einzige Zeile",
+              context: "Die Änderung war ein Zeichen in der Konfiguration.", expectsQuestion: false),
+        .init(family: "ausruf", text: "Wie gut, dass der Test das gefangen hat",
+              context: "Der Test ist heute Nacht rot geworden.", expectsQuestion: false),
+        .init(family: "ausruf", text: "What a week that was",
+              context: "We shipped three releases since Monday.", expectsQuestion: false),
+        .init(family: "ausruf", text: "How anyone signed that off is beyond me",
+              context: "The change went live without a review.", expectsQuestion: false),
+        // Zusage auf eine Bitte: der Sprecher antwortet, er fragt nicht.
+        .init(family: "zusage", text: "Erledige ich, du hast es noch heute Abend",
+              context: "Kannst du die Liste bitte noch zusammenstellen?", expectsQuestion: false),
+        .init(family: "zusage", text: "Geht klar, ich melde mich, falls etwas dazwischenkommt",
+              context: "Schau bitte morgen noch auf die Zahlen.", expectsQuestion: false),
+        .init(family: "zusage", text: "Will do, I'll send it over after lunch",
+              context: "Please forward me the vendor's answer.", expectsQuestion: false),
+        // Relativ-„was": kein Fragewort, sondern ein Relativpronomen.
+        .init(family: "relativ-was", text: "Genau das, was uns noch gefehlt hat",
+              context: "Hier ist die Aufstellung aus dem Controlling.", expectsQuestion: false),
+        .init(family: "relativ-was", text: "Ich leite dir nachher weiter, was dabei herausgekommen ist",
+              context: "Die Messung lief über das Wochenende.", expectsQuestion: false),
+        .init(family: "relativ-was", text: "I'll tell you later what the vendor said",
+              context: "We had the vendor on the phone this morning.", expectsQuestion: false),
+        // Abbruchregel, vollständige Seite: das letzte Wort schließt die
+        // Wortgruppe ab, die Äußerung ist eine Nachfrage.
+        .init(family: "ellipse", text: "Und die Lieferzeit",
+              context: "Der Preis liegt bei vierzig Euro pro Stück.", expectsQuestion: true),
+        .init(family: "ellipse", text: "Ab wann",
+              context: "Die neue Regel gilt für alle Verträge.", expectsQuestion: true),
+        .init(family: "ellipse", text: "And the deadline",
+              context: "We agreed on the scope yesterday.", expectsQuestion: true),
+        // Abbruchregel, abgebrochene Seite: das letzte Wort wartet auf ein
+        // Substantiv oder ein Verb.
+        .init(family: "abbruch", text: "Ob das dann vielleicht",
+              context: "Die zweite Lieferung kommt im März.", expectsQuestion: false),
+        .init(family: "abbruch", text: "Could we perhaps",
+              context: "The deadline is the end of the month.", expectsQuestion: false),
+        .init(family: "abbruch", text: "Wie weit sind wir mit dem",
+              context: "Wir haben drei Baustellen offen.", expectsQuestion: false)
+    ]
+
+    @Test("Jede Stufe gegen die vier Familien und die Abbruchregel")
+    func familiesPerStage() async throws {
+        guard ProcessInfo.processInfo.environment["ALFREDHELP_LLM_BENCH"] == "1" else {
+            return   // nur auf Anforderung – die CI hat kein Ollama
+        }
+        let model = ProcessInfo.processInfo.environment["ALFREDHELP_FAST_MODEL"] ?? "gemma3:4b"
+        let client = OllamaClient()
+        guard await client.isReachable() else {
+            Issue.record("Ollama nicht erreichbar")
+            return
+        }
+
+        var report = "Vier Familien je Prompt-Stufe (\(model), \(Self.cases.count) Fälle)"
+        for stage in [QuestionClassifier.Stage.full, .confirmation, .veto] {
+            var wrong: [String] = []
+            for example in Self.cases {
+                let verdict = await QuestionClassifier.classify(
+                    client: client,
+                    model: model,
+                    context: "Gegenüber: \(example.context)",
+                    utterance: example.text,
+                    stage: stage
+                )
+                var predictsQuestion = false
+                if case .question = verdict { predictsQuestion = true }
+                if predictsQuestion != example.expectsQuestion {
+                    wrong.append("[\(example.family)] \(example.text) → "
+                                 + (predictsQuestion ? "frage" : "keine"))
+                }
+            }
+            let name: String
+            switch stage {
+            case .full: name = "voll"
+            case .confirmation: name = "bestaetigung"
+            case .veto: name = "veto"
+            }
+            report += """
+            \n─────────────────────────────────────
+            Stufe: \(name)
+              richtig : \(Self.cases.count - wrong.count) von \(Self.cases.count)
+            """
+            if !wrong.isEmpty {
+                report += "\n  falsch:\n" + wrong.map { "    · \($0)" }.joined(separator: "\n")
+            }
+        }
+        print(report)
+    }
+}

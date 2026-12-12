@@ -1,23 +1,26 @@
 Sofort-Stufe – Güte des Vetos (gemma3:4b, 1 Lauf, Schwelle 0.78)
-Beispiele in der Sofort-Stufe : 94
-  davon Gold=frage            : 94
+Beispiele in der Sofort-Stufe : 117
+  davon Gold=frage            : 117
   davon Gold=keine            : 0
 ─────────────────────────────────────
 Prompt: voll
-  echte Fragen verworfen (Schaden) : 0
-  echte Fragen behalten            : 94
+  echte Fragen verworfen (Schaden) : 1
+  echte Fragen behalten            : 116
   Nicht-Fragen verworfen (Nutzen)  : 0
   Nicht-Fragen behalten            : 0
-  Aufrufdauer Median               : 903 ms
+  Aufrufdauer Median               : 586 ms
+  Verworfen:
+    · Der Termin steht, gell
 ─────────────────────────────────────
 Prompt: veto
-  echte Fragen verworfen (Schaden) : 4
-  echte Fragen behalten            : 90
+  echte Fragen verworfen (Schaden) : 5
+  echte Fragen behalten            : 112
   Nicht-Fragen verworfen (Nutzen)  : 0
   Nicht-Fragen behalten            : 0
-  Aufrufdauer Median               : 553 ms
+  Aufrufdauer Median               : 337 ms
   Verworfen:
     · Wieso nicht?
     · How come?
     · Wozu das Ganze?
+    · Das war mit dem Kunden so abgesprochen, korrekt
     · Warum ist der Job heute Nacht zweimal gelaufen?

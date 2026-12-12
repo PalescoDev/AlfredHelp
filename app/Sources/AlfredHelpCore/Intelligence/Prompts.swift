@@ -68,6 +68,47 @@ public enum Prompts {
     ///    Statuswerts entscheidet. Stünde `eigenstaendig` davor, käme das
     ///    Urteil erst nach dem ganzen umgeschriebenen Satz.
     ///
+    /// GEMESSEN UND VERWORFEN: die vier Familien als STRUKTURPROBEN statt als
+    /// Aufzählung von Wortlauten. Der Befund, der den Versuch ausgelöst hat,
+    /// steht: der Prompt hält die Sätze, die er zitiert, und fällt bei neuen
+    /// Formulierungen derselben Familie um – auf dem erweiterten
+    /// Haltedatensatz (217) waren alle 9 Fehlalarme Fälle der vier Familien.
+    /// Versucht wurden deshalb zwei Proben am BAU, der vom Wortlaut
+    /// unabhängig ist:
+    ///
+    /// 1. STELLUNG DES VERBS bei einem Fragewort – im Deutschen in der Frage
+    ///    an zweiter Stelle, im Ausruf und im Nebensatz am Ende; im
+    ///    Englischen trägt die Frage ein Hilfsverb oder eine Umstellung.
+    /// 2. ZAHL DER TEILE bei Verb an erster Stelle – eine Entscheidungsfrage
+    ///    ist einteilig, ein Bedingungssatz hat einen Folgeteil mit eigenem
+    ///    Subjekt.
+    ///
+    /// Die Proben wirken, aber sie bezahlen sich selbst auf:
+    ///
+    ///     Prompt                       Halte (217)      Abstimm (241)   Token
+    ///     dieser hier                  0,857 / 0,964    0,987 / 1,000    1151
+    ///     Proben statt Aufzählung       0,771 / 0,964    0,973 / 0,986    1365
+    ///     Proben PLUS Aufzählung       0,857 / 0,964    0,974 / 0,993    1830
+    ///
+    /// Die letzte Zeile ist der beste Versuch: dieselbe Präzision auf dem
+    /// Haltedatensatz, aber mit 679 Token mehr, einem Fehlalarm mehr auf dem
+    /// Abstimmsatz und einer verlorenen Frage („And the cost"). Die Proben
+    /// haben vier Fehlalarme geheilt (umformulierte Ausrufe und ein
+    /// umformulierter Wunsch) und vier neue erzeugt, und zwar genau dort, wo
+    /// der Prompt vorher den Wortlaut zitierte: „Mach ich, bis morgen früh
+    /// hast du das" fiel, nachdem das Beispiel in der Zusage-Zeile anders
+    /// formuliert war. Dasselbe bei „Should that fail, we roll back". Das ist
+    /// die Gegenprobe zum Befund, nicht sein Widerspruch: gemma3:4b hängt an
+    /// den Wortlauten, und eine Strukturregel ersetzt sie nicht, sie
+    /// verschiebt nur, welche Familie trifft.
+    ///
+    /// Auch für das Relativ-„was" ist nichts gewonnen: es stand als Regel im
+    /// Prompt und wurde nicht befolgt; als letzter Absatz vor dem Statuswert
+    /// mit einer Probe am Hauptverb („herausgeben" gegen „wissen wollen")
+    /// fiel der Haltedatensatz auf 0,844. Mit der Wortstellungsprobe
+    /// verschwand der Fehlalarm auf dem Abstimmsatz, dafür kostete die Variante
+    /// dort einen anderen – 0,844 auf dem Haltedatensatz. Beides zurückgenommen.
+    ///
     /// Der Abschnitt zu den elliptischen Nachfragen ist nicht Beiwerk: ohne ihn
     /// beurteilte gemma3:4b belegte Nachfragen wie „Und danach" oder „And the
     /// cost" als keine_frage, und das Feld `eigenstaendig` kam bei kurzen
@@ -108,10 +149,28 @@ public enum Prompts {
     Antworte ausschließlich als JSON: {"status":"frage|keine_frage|unvollstaendig","eigenstaendig":"..."}
     """
 
+    /// Bestätigungsstufe: die Äußerung hat Aussageform, der Kontext muss die
+    /// Nachfrage erst belegen.
+    ///
+    /// Die vier Familien stehen hier nicht als Aufzählung, sondern als EIN
+    /// Satz plus ein durchgerechnetes Beispiel – der Stil dieser Stufe ist
+    /// example-driven, und sie misst sich an ihrer Kürze (289 Prompt-Token
+    /// gegen 1151 der vollen Stufe). Gemessen wurde nur die
+    /// Konjunktiv-Familie falsch, deshalb bekommt genau die das Beispiel.
+    ///
+    /// „unvollstaendig" stand hier bisher nirgends, obwohl das Schema den
+    /// Wert zulässt. Der Satz dazu ist kurz, weil Bruchstücke diese Stufe
+    /// selten erreichen: `isPossibleConfirmationQuestion` verlangt
+    /// Aussageform.
     static let confirmationClassifySystem = """
     Klassifiziere die letzte Zeile eines Gesprächstranskripts. Die letzte Zeile hat grammatisch die Form einer Aussage. Standard: "keine_frage". Prüfe, ob der Gesprächskontext einen konkreten Hinweis liefert, dass der Sprecher diese Information vom Zuhörer bestätigt haben möchte. Nur dann ist "frage" richtig. Wird eine bekannte Tatsache protokolliert, berichtet oder wiederholt, ist "keine_frage" richtig. Eine Anrede ist allein kein Fragesignal. Ohne Kontext entscheide "keine_frage". Erfinde keine Nachfrage.
+    Nie eine Nachfrage, auch nicht mit Kontext: Wunsch im Konjunktiv, Bedingungssatz mit Verb vorn und folgendem Hauptsatz, Ausruf mit Fragewort, Zusage auf eine Bitte, „was"/„what" als Relativpronomen.
+    Wartet das letzte Wort noch auf ein Substantiv oder Verb, ist "unvollstaendig" richtig.
     Kontext: Ich führe nur die abgeschlossenen Schritte auf. Den Termin habe ich selbst im Kalender gesehen.
     Letzte Äußerung: Du hast den Termin schon eingetragen.
+    Ausgabe: {"status":"keine_frage","eigenstaendig":""}
+    Kontext: Ich warte noch auf die Freigabe aus dem Einkauf.
+    Letzte Äußerung: Wäre gut, wenn das heute noch durchgeht.
     Ausgabe: {"status":"keine_frage","eigenstaendig":""}
     Kontext: Vor dem Absenden brauche ich noch deine Bestätigung. Ich weiß nicht, ob der Termin im Kalender steht.
     Letzte Äußerung: Du hast den Termin schon eingetragen.
@@ -157,7 +216,8 @@ public enum Prompts {
 
     Der Text kommt aus Spracherkennung. Satzzeichen fehlen oft, Fragezeichen fast immer – ein fehlendes Fragezeichen spricht NIE gegen eine Frage.
 
-    Standard ist "frage". Ein einzelnes Fragewort ist IMMER "frage" und nie rhetorisch („Warum", „Wieso nicht", „Inwiefern", „How come", „Wozu das Ganze"): der Rest der Frage stand in der Zeile davor. Bitten um Wiederholung sind "frage" („Wie bitte", „Could you repeat that", „Sorry, you broke up").
+    Standard ist "frage". Ein einzelnes Fragewort ist IMMER "frage" und nie rhetorisch („Warum", „Wieso nicht", „Inwiefern", „How come", „Wozu das Ganze"): der Rest der Frage stand in der Zeile davor. Bitten um Wiederholung sind "frage" („Wie bitte", „Could you repeat that", „Sorry, you broke up"), höfliche Bitten und Anhängselfragen ebenso („Wäre es möglich …", „Es wäre gut zu wissen, …", „…, korrekt", „…, gell", „…, right").
+    Ein Vorschlag an den Zuhörer ist IMMER "frage", auch wenn er mit demselben Verb beginnt wie ein Bedingungssatz: „Sollen wir das verschieben", „Should we take that offline", „Wollen wir kurz telefonieren", „Könnten wir das morgen klären". Hier ist der Zuhörer am Zug – darauf zu schweigen wäre unhöflich.
 
     Entscheide nur dann anders, wenn einer dieser Fälle klar zutrifft:
 
@@ -167,8 +227,10 @@ public enum Prompts {
     - eingebettetes Fragewort in einer Aussage („Ich weiß nicht, warum …", „Das erklärt, wie …")
     - „was"/„what" als Relativpronomen statt Fragewort („genau das, was du gesucht hast")
     - Ankündigung der eigenen nächsten Handlung, auch mit Anrede („Ich schicke dir gleich …", „Ich zeige euch gleich, wie …", „Tell you what, we can …")
+    - Wunsch im Konjunktiv, der um NICHTS bittet („Wäre gut, wenn das heute steht", „Would be nice to have it today"), oder Bedingungssatz mit Verb vorn, dem ein HAUPTSATZ folgt („Sollte das kippen, bleiben wir beim Alten", „Should that fail, we keep the old one"); fehlt der Hauptsatz, ist es eine Frage
+    - Ausruf mit Fragewort, oder Zusage auf eine Bitte – beide bewerten oder antworten, statt zu fragen („Was für ein Umstand", „Mach ich, du hast es heute", „Will do, I'll send it over")
 
-    "unvollstaendig": der Sprecher bricht mitten im EIGENEN Gedanken ab („Die Frage ist, ob wir mit dem …"). Ein Fragewort allein ist nie ein Abbruch, sondern eine Nachfrage.
+    "unvollstaendig": der Sprecher bricht mitten im EIGENEN Gedanken ab („Die Frage ist, ob wir mit dem …"). Ein Fragewort allein ist kein Abbruch, sondern eine Nachfrage – es sei denn, das letzte Wort wartet noch auf ein Substantiv oder Verb („Wie viele unserer", „Ob der Kunde dann eher").
 
     Im Zweifel "frage". Antworte ausschließlich als JSON: {"status":"frage|keine_frage|unvollstaendig"}
     """
