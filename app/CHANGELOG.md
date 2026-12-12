@@ -4,6 +4,8 @@ Dieses Protokoll folgt [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Noch nicht veröffentlicht]
 
+## [1.1.0] – 2026-12-12
+
 ### Behoben
 
 - **Antworten kommen jetzt sofort statt nach fünf Sekunden.** Dient ein Modell mehreren Rollen – der Normalfall, sobald nur ein Modell installiert ist –, forderten Frageerkennung, Übersetzung, Zusammenfassung und Antwort dasselbe Modell mit vier verschiedenen Kontextgrößen an. Ollama hält je Modellprozess genau eine und verwarf den geladenen Prozess bei jedem Wechsel; `keep_alive` hilft dagegen nicht. Gemessen am echten Dienst: **13 Modell-Neustarts bei 19 Anfragen, Antwort bis erstes Wort 1188 ms – danach 0 Neustarts und 103 ms.** Im Betrieb unter Speicherdruck waren es vorher 4791 bis 5604 ms, und die Antwort fiel dort auch ganz aus. Die Kontextgröße kommt jetzt aus einer Stelle, `AppSettings.contextTokens(forModel:)`. Bei zwei verschiedenen Modellen ändert sich nichts: das Hilfsmodell behält sein knapperes Fenster, weil es seinen Prozess mit niemandem teilt.
@@ -154,6 +156,7 @@ Erste Veröffentlichung.
 - Die Erkennungszeit nach dem Sprechen sank von 4.451 ms auf **782 ms**, indem der Abschluss am Tonpegel statt an der Textvermutung ausgerichtet wurde.
 - Mit `gemma3:4b` als Hilfsmodell dauerte die Fragenerkennung 375 ms statt 881 ms mit `gemma3:12b`; zugleich sank die Zahl der Erkennungsfehler um einen.
 
-[Noch nicht veröffentlicht]: https://github.com/PalescoDev/AlfredHelp/compare/v1.0.1...HEAD
+[Noch nicht veröffentlicht]: https://github.com/PalescoDev/AlfredHelp/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/PalescoDev/AlfredHelp/releases/tag/v1.1.0
 [1.0.1]: https://github.com/PalescoDev/AlfredHelp/releases/tag/v1.0.1
 [1.0.0]: https://github.com/PalescoDev/AlfredHelp/releases/tag/v1.0.0
