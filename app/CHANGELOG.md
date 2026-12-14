@@ -4,6 +4,39 @@ Dieses Protokoll folgt [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Noch nicht veröffentlicht]
 
+## [1.2.0] – 2026-12-14
+
+### Hinzugefügt
+
+- **Eigene Unterlagen als Wissensquelle.** In den Einstellungen lässt sich ein Ordner mit `.md`-, `.txt`- und PDF-Dateien wählen. Passende Stellen gehen mit in die Antwort; alles bleibt auf dem Mac. Ohne Ordner ändert sich nichts.
+- **Belegprüfung vor der Antwort.** Das Modell erfand Namen und gab Zusagen, die niemand gemacht hatte. Jetzt entscheidet es zuerst nur, ob die gefragte Angabe vorliegt. Fehlt sie, steht auf der Karte, dass der Nutzer sie klärt. Das kostet Zeit: Das erste Wort kommt im Median nach etwa 1,2 bis 1,4 statt 0,6 bis 0,7 Sekunden. Rat, Erklärungen und Begriffsfragen sind ausgenommen. In den Einstellungen lässt sich die Prüfung abschalten.
+- **Unbelegte Personennamen nach „Herr“ oder „Frau“ werden verworfen**, wie schon bisher unbelegte Zahlen.
+- **Gütetest für Antworten** (`Benchmarks/antwortguete*.json`, 69 Fälle) und zwei frische Testsätze für die Frageerkennung (151 Sätze). `Benchmarks/eigene_gespraeche.py` macht aus eigenen Protokollen einen privaten Testsatz außerhalb des Repos.
+
+### Geändert
+
+- **Satzbau-Regeln entscheiden Ausrufe, Wünsche und abgebrochene Sätze**, statt sie dem Modell zu überlassen. Fragen mit Verb vorn („Passen die in den Raum“) und solche, die auf „an“, „ein“ oder „das“ enden, gehen nicht mehr verloren.
+- **Die Gegenprüfung eindeutiger Fragen entfällt.** In 136 gemessenen Fällen verwarf sie nichts, belegte aber jedes Mal rund 0,6 Sekunden den einen Ollama-Platz.
+- **Die fertige App enthält keine Dateipfade des Baurechners mehr.** `build.sh` entfernt die Debug-Einträge vor dem Signieren.
+
+### Gemessen
+
+Alter und neuer Stand mit `gemma3:4b` auf demselben Mac. An den frischen Sätzen wurde nichts abgestimmt.
+
+| | vorher | nachher |
+|---|---|---|
+| Antworten bestanden, frischer Satz (69) | 47,8 % | 87,0 % |
+| … ohne Fragen zu Unterlagen (54) | 55,6 % | 83,3 % |
+| Antworten bestanden, Abstimmsatz (138) | 71,7 % | 96,4 % |
+| Fehlalarme, frischer Satz (56) | 7 | 1 |
+| Übersehene Fragen, frischer Satz (56) | 13 | 4 |
+| Fehlalarme, Haltedatensatz (217) | 9 | 1 |
+| Erstes Wort der Antwort, Median | 601–675 ms | 1216–1410 ms |
+
+### Berichtigt
+
+- Die Angabe „Entscheidung bis Median 544 → 187 ms“ zu 1.1.0 führte in die Irre: Der Median sank vor allem, weil mehr Sätze ohne Modell entschieden wurden. Auch wurden die 103 ms bis zum ersten Wort nie unter Speicherdruck gemessen. Verglichen wurde mit einem Zwischenstand der Entwicklung, nicht mit 1.0.1.
+
 ## [1.1.0] – 2026-12-12
 
 ### Behoben
@@ -47,14 +80,14 @@ Dieses Protokoll folgt [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **Der Knopf „Zum Live-Gespräch" sprang sofort wieder zurück.** `scrollTo` bewegte die Liste, doch `.scrollPosition(id:)` hielt weiter die alte Zeile und zog sie beim nächsten Layout zurück – bei laufendem Gespräch im Sekundentakt. Der Knopf setzt jetzt die gebundene Position selbst. Zusätzlich beendete das Zurückspringen durch seine eigene Bewegung das Folgen wieder: während des Sprungs ignoriert die App die Rollphase.
 - **Die Frageerkennung hielt jede dritte Aussage für eine Frage.** Vier Satzfamilien fehlten im Prompt vollständig: Wünsche im Konjunktiv („Wäre schön, wenn wir das bis Freitag hätten"), Bedingungssätze mit Verb vorn („Sollte das schiefgehen, rollen wir zurück"), Ausrufe mit Fragewort („Was für ein Aufwand") und Zusagen („Mach ich, bis morgen hast du das"). Außerdem entscheidet bei einem abgebrochenen Satz jetzt das letzte Wort statt einer Pauschalregel: „Und danach" schließt ab und ist eine Frage, „Wie viele" wartet auf ein Substantiv und ist ein Abbruch. Gemessen auf 217 bis dahin nie gemessenen Beispielen: **Precision 0,614 → 0,857, Fehlalarme 34 → 9**, Trefferquote unverändert 0,964.
-- **Rückversicherungen am Satzende blieben stumm und kosteten Zeit.** „…, korrekt" und „…, gell" lagen knapp unter der Abkürzungsschwelle, gingen deshalb ans Modell – und wurden dort zu Aussagen erklärt. Sie werden jetzt ohne Modell entschieden. Auf dem Abstimmsatz steigt die Trefferquote auf **1,000**, und der Median bis zur Entscheidung fällt von **544 ms auf 187 ms**.
+- **Rückversicherungen am Satzende blieben stumm und kosteten Zeit.** „…, korrekt" und „…, gell" lagen knapp unter der Abkürzungsschwelle, gingen deshalb ans Modell – und wurden dort zu Aussagen erklärt. Sie werden jetzt ohne Modell entschieden. Auf dem Abstimmsatz steigt die Trefferquote auf **1,000**, und der Modellaufruf entfällt.
 - **Die schlanken Prompts der Sofort- und Bestätigungsstufe kannten die vier Familien nicht** und waren damit im Livebetrieb schlechter als die Stufe dahinter. Jetzt nachgezogen, im Stil der jeweiligen Stufe statt als Kopie: die Bestätigungsstufe kommt mit einem Satz plus einem durchgerechneten Beispiel aus (289 Token gegen 1151 der vollen Stufe).
 - **Tests schrieben in den echten Protokollordner des Nutzers.** `ArchiveTests` legte seine Dateien unter `~/Library/Application Support/AlfredHelp/Protokolle` ab. Jeder Testlauf bekommt jetzt ein eigenes temporäres Verzeichnis.
 - **Halb so viele Protokolle ließen sich nicht mehr lesen.** Der erzeugte Decoder verlangte `erstelltMit`, obwohl das Feld einen Vorgabewert hat – ältere Dateien ohne dieses Feld fielen stillschweigend aus der Übersicht. Fehlende Felder werden jetzt übersprungen.
 
 ### Gemessen
 
-- **Verglichen wurde mit eingespieltem Altstand**, nicht mit zitierten Zahlen: dieselbe Maschine, dasselbe Modell, dieselben Datensätze.
+- **Verglichen wurde mit einem eingespielten Zwischenstand der Entwicklung**, nicht mit 1.0.1: dieselbe Maschine, dasselbe Modell, dieselben Datensätze.
 
 | | vorher | nachher |
 |---|---|---|
@@ -63,7 +96,6 @@ Dieses Protokoll folgt [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 | Übersehene Fragen (241 Fälle) | 2 | 0 |
 | Recall Abstimmsatz | 0,986 | 1,000 |
 | Recall Haltedatensatz | 0,964 | 0,964 |
-| Entscheidung bis Median | 544 ms | 187 ms |
 
 - Der Haltedatensatz wuchs von 182 auf 217 Beispiele und wurde zuvor nie gemessen. Neun Fehlalarme bleiben, alle aus neu formulierten Fällen derselben vier Familien: der Prompt hat die Wortlaute gelernt, nicht die Muster. Sie sind namentlich geduldet, damit kein *anderer* Fehlalarm unbemerkt dazukommt.
 - **358 Tests in 66 Suiten**, Release-Bau mit `-warnings-as-errors`.
@@ -156,7 +188,8 @@ Erste Veröffentlichung.
 - Die Erkennungszeit nach dem Sprechen sank von 4.451 ms auf **782 ms**, indem der Abschluss am Tonpegel statt an der Textvermutung ausgerichtet wurde.
 - Mit `gemma3:4b` als Hilfsmodell dauerte die Fragenerkennung 375 ms statt 881 ms mit `gemma3:12b`; zugleich sank die Zahl der Erkennungsfehler um einen.
 
-[Noch nicht veröffentlicht]: https://github.com/PalescoDev/AlfredHelp/compare/v1.1.0...HEAD
-[1.1.0]: https://github.com/PalescoDev/AlfredHelp/releases/tag/v1.1.0
+[Noch nicht veröffentlicht]: https://github.com/PalescoDev/AlfredHelp/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/PalescoDev/AlfredHelp/releases/tag/v1.2.0
+[1.1.0]: https://github.com/PalescoDev/AlfredHelp/commit/6da578c3383f7f18c47cb692c9ce1f908aa4f938
 [1.0.1]: https://github.com/PalescoDev/AlfredHelp/releases/tag/v1.0.1
 [1.0.0]: https://github.com/PalescoDev/AlfredHelp/releases/tag/v1.0.0

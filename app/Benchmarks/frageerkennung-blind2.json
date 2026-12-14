@@ -1,0 +1,397 @@
+{
+ "beschreibung": "Zweiter frischer Testsatz vom 2026-12-12, geschrieben vor den Regeln für verbeingeleitete Fragen und Partikeln am Satzende. Nicht zum Abstimmen benutzen.",
+ "beispiele": [
+  {
+   "label": "keine",
+   "kategorie": "ausruf",
+   "lang": "de",
+   "kontext": "Die Baustelle ist weg.",
+   "text": "Wie ruhig das hier auf einmal ist."
+  },
+  {
+   "label": "keine",
+   "kategorie": "ausruf",
+   "lang": "de",
+   "kontext": "Der Newsletter ging raus.",
+   "text": "Wie viele sich darauf gemeldet haben."
+  },
+  {
+   "label": "keine",
+   "kategorie": "ausruf",
+   "lang": "de",
+   "kontext": "Der Umzug ist geschafft.",
+   "text": "Was die Jungs da geschleppt haben."
+  },
+  {
+   "label": "keine",
+   "kategorie": "ausruf",
+   "lang": "en",
+   "kontext": "The audit is over.",
+   "text": "What an exhausting month."
+  },
+  {
+   "label": "keine",
+   "kategorie": "ausruf",
+   "lang": "en",
+   "kontext": "The old printer is gone.",
+   "text": "How often we had to repair it."
+  },
+  {
+   "label": "keine",
+   "kategorie": "wunsch",
+   "lang": "de",
+   "kontext": "Die Heizung ist wieder da.",
+   "text": "Wäre besser, wenn die diesmal hält."
+  },
+  {
+   "label": "keine",
+   "kategorie": "wunsch",
+   "lang": "en",
+   "kontext": "The new lead starts Monday.",
+   "text": "Would be good if she had some experience."
+  },
+  {
+   "label": "keine",
+   "kategorie": "weitergabe",
+   "lang": "de",
+   "kontext": "Du warst gestern nicht da.",
+   "text": "Ich erzähle dir nachher, was passiert ist."
+  },
+  {
+   "label": "keine",
+   "kategorie": "weitergabe",
+   "lang": "en",
+   "kontext": "You missed the call.",
+   "text": "I'll tell you later what they said."
+  },
+  {
+   "label": "keine",
+   "kategorie": "bedingung",
+   "lang": "de",
+   "kontext": "Die Strecke ist gesperrt.",
+   "text": "Fällt der Zug aus, nehmen wir das Auto."
+  },
+  {
+   "label": "keine",
+   "kategorie": "bedingung",
+   "lang": "en",
+   "kontext": "The line is closed.",
+   "text": "Should the train be late, we take the car."
+  },
+  {
+   "label": "keine",
+   "kategorie": "aussage",
+   "lang": "de",
+   "kontext": "Wir haben neue Stühle.",
+   "text": "Die kamen letzte Woche in drei Kartons."
+  },
+  {
+   "label": "keine",
+   "kategorie": "aussage",
+   "lang": "de",
+   "kontext": "Der Azubi fängt an.",
+   "text": "Ich habe ihm schon gezeigt, wo alles steht."
+  },
+  {
+   "label": "keine",
+   "kategorie": "aussage",
+   "lang": "de",
+   "kontext": "Das Konto ist eröffnet.",
+   "text": "Das hat am Ende doch nur zwei Tage gedauert."
+  },
+  {
+   "label": "keine",
+   "kategorie": "aussage",
+   "lang": "en",
+   "kontext": "We bought new chairs.",
+   "text": "They arrived in three boxes last week."
+  },
+  {
+   "label": "keine",
+   "kategorie": "aussage",
+   "lang": "en",
+   "kontext": "The intern starts soon.",
+   "text": "I already showed him where everything is."
+  },
+  {
+   "label": "keine",
+   "kategorie": "aussage",
+   "lang": "de",
+   "kontext": "Der Vertrieb war da.",
+   "text": "Dann haben sie uns erklärt, wie das läuft."
+  },
+  {
+   "label": "keine",
+   "kategorie": "befehl",
+   "lang": "de",
+   "kontext": "Die Tür klemmt.",
+   "text": "Macht das bitte erst mal zu."
+  },
+  {
+   "label": "keine",
+   "kategorie": "zusage",
+   "lang": "de",
+   "kontext": "Holst du das Paket ab?",
+   "text": "Mache ich nach dem Mittag."
+  },
+  {
+   "label": "keine",
+   "kategorie": "rueckkanal",
+   "lang": "de",
+   "kontext": "Das lassen wir so.",
+   "text": "Passt für mich."
+  },
+  {
+   "label": "keine",
+   "kategorie": "rueckkanal",
+   "lang": "en",
+   "kontext": "We leave it like that.",
+   "text": "Fine with me."
+  },
+  {
+   "label": "unvollstaendig",
+   "kategorie": "fragment",
+   "lang": "de",
+   "kontext": "Der Raum ist belegt.",
+   "text": "Könnten wir eventuell"
+  },
+  {
+   "label": "unvollstaendig",
+   "kategorie": "fragment",
+   "lang": "en",
+   "kontext": "The room is taken.",
+   "text": "Could you perhaps"
+  },
+  {
+   "label": "unvollstaendig",
+   "kategorie": "fragment",
+   "lang": "de",
+   "kontext": "Die Stühle sind da.",
+   "text": "Und die Tische stehen dann im"
+  },
+  {
+   "label": "unvollstaendig",
+   "kategorie": "fragment",
+   "lang": "de",
+   "kontext": "Der Raum ist belegt.",
+   "text": "Habt ihr vielleicht noch einen"
+  },
+  {
+   "label": "frage",
+   "kategorie": "verb-vorn",
+   "lang": "de",
+   "kontext": "Wir haben neue Stühle.",
+   "text": "Passen die in den kleinen Raum"
+  },
+  {
+   "label": "frage",
+   "kategorie": "verb-vorn",
+   "lang": "de",
+   "kontext": "Der Azubi fängt an.",
+   "text": "Bringt der schon Erfahrung mit"
+  },
+  {
+   "label": "frage",
+   "kategorie": "verb-vorn",
+   "lang": "de",
+   "kontext": "Das Konto ist eröffnet.",
+   "text": "Kostet das jeden Monat etwas"
+  },
+  {
+   "label": "frage",
+   "kategorie": "verb-vorn",
+   "lang": "de",
+   "kontext": "Der Vertrieb war da.",
+   "text": "Kam da irgendwas Neues raus"
+  },
+  {
+   "label": "frage",
+   "kategorie": "verb-vorn",
+   "lang": "de",
+   "kontext": "Die Strecke ist gesperrt.",
+   "text": "Fährt denn überhaupt ein Zug"
+  },
+  {
+   "label": "frage",
+   "kategorie": "verb-vorn",
+   "lang": "de",
+   "kontext": "Die Heizung ist wieder da.",
+   "text": "Braucht es dafür eine Abnahme"
+  },
+  {
+   "label": "frage",
+   "kategorie": "partikel",
+   "lang": "de",
+   "kontext": "Der Azubi fängt an.",
+   "text": "Wann fängt der denn genau an"
+  },
+  {
+   "label": "frage",
+   "kategorie": "partikel",
+   "lang": "de",
+   "kontext": "Wir haben einen Workshop.",
+   "text": "Wer lädt die Leute ein"
+  },
+  {
+   "label": "frage",
+   "kategorie": "partikel",
+   "lang": "de",
+   "kontext": "Der Vertrag ist da.",
+   "text": "Was muss da noch rein"
+  },
+  {
+   "label": "frage",
+   "kategorie": "partikel",
+   "lang": "de",
+   "kontext": "Der neue Tarif kommt.",
+   "text": "Ab wann soll der gültig sein"
+  },
+  {
+   "label": "frage",
+   "kategorie": "partikel",
+   "lang": "en",
+   "kontext": "The report is late.",
+   "text": "What is that waiting on"
+  },
+  {
+   "label": "frage",
+   "kategorie": "partikel",
+   "lang": "en",
+   "kontext": "They changed the plan.",
+   "text": "Who came up with that"
+  },
+  {
+   "label": "frage",
+   "kategorie": "praeposition",
+   "lang": "de",
+   "kontext": "Wir bestellen neu.",
+   "text": "Bei wem bestellt ihr normalerweise"
+  },
+  {
+   "label": "frage",
+   "kategorie": "praeposition",
+   "lang": "de",
+   "kontext": "Die Frist läuft.",
+   "text": "Bis wann habt ihr Zeit"
+  },
+  {
+   "label": "frage",
+   "kategorie": "praeposition",
+   "lang": "en",
+   "kontext": "We order again.",
+   "text": "From which supplier do you order"
+  },
+  {
+   "label": "frage",
+   "kategorie": "was-fuer",
+   "lang": "de",
+   "kontext": "Wir suchen ein Büro.",
+   "text": "Was für eine Größe braucht ihr da"
+  },
+  {
+   "label": "frage",
+   "kategorie": "bitte",
+   "lang": "de",
+   "kontext": "Das Protokoll ist fertig.",
+   "text": "Wäre nett, wenn ihr mir das weiterleitet"
+  },
+  {
+   "label": "frage",
+   "kategorie": "bitte",
+   "lang": "en",
+   "kontext": "The minutes are ready.",
+   "text": "Would be great if you could forward them"
+  },
+  {
+   "label": "frage",
+   "kategorie": "bedingung",
+   "lang": "de",
+   "kontext": "Die Strecke ist gesperrt.",
+   "text": "Fällt der Zug aus, wie kommt ihr dann hin"
+  },
+  {
+   "label": "frage",
+   "kategorie": "bedingung",
+   "lang": "en",
+   "kontext": "The line is closed.",
+   "text": "If the train is late, what do we do"
+  },
+  {
+   "label": "frage",
+   "kategorie": "direkt",
+   "lang": "de",
+   "kontext": "Wir suchen ein Büro.",
+   "text": "Wie groß soll das denn werden"
+  },
+  {
+   "label": "frage",
+   "kategorie": "direkt",
+   "lang": "de",
+   "kontext": "Der Newsletter ging raus.",
+   "text": "Wie viele haben sich darauf gemeldet"
+  },
+  {
+   "label": "frage",
+   "kategorie": "direkt",
+   "lang": "de",
+   "kontext": "Die Frist läuft.",
+   "text": "Was passiert, wenn wir sie verpassen?"
+  },
+  {
+   "label": "frage",
+   "kategorie": "direkt",
+   "lang": "en",
+   "kontext": "The audit is over.",
+   "text": "How did it go"
+  },
+  {
+   "label": "frage",
+   "kategorie": "direkt",
+   "lang": "en",
+   "kontext": "We are looking for an office.",
+   "text": "Where are you looking"
+  },
+  {
+   "label": "frage",
+   "kategorie": "direkt",
+   "lang": "en",
+   "kontext": "The new lead starts Monday.",
+   "text": "What is her background?"
+  },
+  {
+   "label": "frage",
+   "kategorie": "direkt",
+   "lang": "de",
+   "kontext": "Der Umzug ist geschafft.",
+   "text": "Habt ihr das alles allein gemacht"
+  },
+  {
+   "label": "frage",
+   "kategorie": "direkt",
+   "lang": "de",
+   "kontext": "Du warst gestern nicht da.",
+   "text": "Kannst du mir sagen, was ich verpasst habe"
+  },
+  {
+   "label": "frage",
+   "kategorie": "indirekt",
+   "lang": "de",
+   "kontext": "Der Tarif kommt.",
+   "text": "Mich würde interessieren, was der kostet"
+  },
+  {
+   "label": "frage",
+   "kategorie": "anhaengsel",
+   "lang": "de",
+   "kontext": "Die Frist läuft.",
+   "text": "Das schafft ihr doch, oder"
+  },
+  {
+   "label": "frage",
+   "kategorie": "nachfrage",
+   "lang": "de",
+   "kontext": "Wir ziehen im Juni um.",
+   "text": "Und wohin"
+  }
+ ]
+}

@@ -17,6 +17,11 @@ Video. Erfasst wird, was der Mac abspielt.
 `AlfredHelp.app` in den Programme-Ordner ziehen und öffnen. **Mehr ist nicht
 vorzubereiten** — insbesondere musst du Ollama nicht selbst installieren.
 
+Blockiert macOS den ersten Start: *Systemeinstellungen › Datenschutz &
+Sicherheit* öffnen und bei AlfredHelp auf *Dennoch öffnen* klicken. Die App ist
+nicht von Apple notarisiert. Lade sie deshalb nur von der offiziellen
+Release-Seite.
+
 Beim ersten Start holt sich AlfredHelp, was auf diesem Mac fehlt:
 
 | Was | Größe |
@@ -116,6 +121,17 @@ Zeiger wieder weg, und der Verlauf springt ans Ende und läuft normal mit.
 Werden zu viele oder zu wenige Fragen erkannt: *Einstellungen › Antworten ›
 Auslöseschwelle*. Der Regler zeigt neben dem Zahlenwert im Klartext an, worauf
 die App bei dieser Einstellung reagiert.
+
+**Eigene Unterlagen nutzen:** Unter *Einstellungen › Antworten › Eigene
+Unterlagen* einen Ordner mit `.md`-, `.txt`- oder PDF-Dateien wählen. Passende
+Stellen fließen in die Antworten ein. Die Dateien werden nur gelesen und bleiben
+auf diesem Mac.
+
+**„Dazu liegt mir gerade nichts Verlässliches vor“:** Das erscheint, wenn die
+gefragte Angabe weder im Gespräch noch im Profil noch in den Unterlagen steht.
+Die Prüfung kostet rund 0,6 Sekunden und lässt sich unter *Einstellungen ›
+Antworten* abschalten. Sie findet nicht jede Lücke — wichtige Angaben bitte
+selbst prüfen.
 
 Das Fenster ist standardmäßig **vor Bildschirmfreigaben verborgen** — wer deinen
 Bildschirm in Teams, Zoom oder Discord sieht, sieht AlfredHelp nicht. Das gilt

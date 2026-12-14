@@ -458,17 +458,15 @@ struct EmptyTranslationTests {
     }
 }
 
-@Suite("Gegenprüfung im Sofort-Pfad", .serialized)
-struct ImmediatePathVetoTests {
+@Suite("Sofort-Pfad ohne Gegenprüfung", .serialized)
+struct ImmediatePathTests {
 
-    /// Im Sofort-Pfad läuft die Antwort schon; die Gegenprüfung darf deshalb
-    /// nicht den vollen Klassifikatorprompt auf denselben Platz schicken.
-    /// Gemessen 782 Prompt-Token und 2221 ms Aufrufdauer gegen 389 Token
-    /// und 798 ms.
-    @Test("Die Gegenprüfung schickt den schlanken Veto-Prompt, nicht den vollen")
-    func verificationUsesTheVetoPrompt() async {
-        VetoPromptTransport.reset()
-        defer { VetoPromptTransport.reset() }
+    /// Eine eindeutige Frage gehört allein der Antwort. Das frühere Veto
+    /// belegte danach den einen Ollama-Platz, ohne je etwas zu verwerfen.
+    @Test("Eine eindeutige Frage löst nur die Antwort aus, keine Klassifikation")
+    func immediateQuestionSkipsTheClassifier() async {
+        ClassifyPromptTransport.reset()
+        defer { ClassifyPromptTransport.reset() }
         var settings = AppSettings()
         settings.translationEnabled = false
         settings.autoAnswerEnabled = true
@@ -477,57 +475,13 @@ struct ImmediatePathVetoTests {
         let pipeline = AssistantPipeline(
             client: OllamaClient(
                 baseURL: URL(string: "http://127.0.0.1:11434")!,
-                transport: [VetoPromptTransport.self]
+                transport: [ClassifyPromptTransport.self]
             ),
             settings: settings
         )
-
-        // Konfidenz über `questionCertaintyShortcut`: die Antwort startet
-        // sofort, der Klassifikator ist nur noch Veto.
-        await pipeline.ingest(Utterance(
-            source: .system,
-            original: "Wie lange dauert die Migration des Kundenportals?",
-            startSeconds: 0, endSeconds: 1,
-            capturedAt: Clock.now(),
-            confidence: 0.9
-        ))
-
-        for _ in 0..<300 where VetoPromptTransport.classifyPrompts().isEmpty {
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        let prompts = VetoPromptTransport.classifyPrompts()
-        #expect(prompts.count == 1)
-        #expect(prompts.first == Prompts.vetoClassifySystem,
-                "Der Sofort-Pfad schickt noch den vollen Klassifikatorprompt")
-        #expect(VetoPromptTransport.classifyFormats().allSatisfy { !$0.contains("eigenstaendig") },
-                "Das Veto fordert noch die unverwertbare Umformulierung an")
-
-        await pipeline.reset()
-    }
-
-    /// Der schlanke Prompt darf allein kein Veto auslösen: gemessen verwirft
-    /// er vier von 94 echten Fragen der Sofort-Stufe, der volle keine. Ein
-    /// Veto braucht deshalb die Gegenzeichnung des vollen Prompts – sonst
-    /// wird dem Nutzer eine Karte weggenommen, die er schon liest.
-    @Test("Ein Veto des schlanken Prompts wird vom vollen gegengezeichnet")
-    func leanVetoNeedsConfirmation() async {
-        VetoConfirmationTransport.reset()
-        defer { VetoConfirmationTransport.reset() }
-        var settings = AppSettings()
-        settings.translationEnabled = false
-        settings.autoAnswerEnabled = true
-        settings.fastModel = "fast-test"
-        settings.qualityModel = "quality-test"
-        let pipeline = AssistantPipeline(
-            client: OllamaClient(
-                baseURL: URL(string: "http://127.0.0.1:11434")!,
-                transport: [VetoConfirmationTransport.self]
-            ),
-            settings: settings
-        )
-        let discarded = DiscardBox()
+        let finished = CountBox()
         await pipeline.setEmitter { event, _ in
-            if case .answerDiscarded = event { discarded.record() }
+            if case .answerFinished = event { finished.record() }
         }
 
         await pipeline.ingest(Utterance(
@@ -537,90 +491,28 @@ struct ImmediatePathVetoTests {
             capturedAt: Clock.now(),
             confidence: 0.9
         ))
-
-        // Der schlanke Prompt sagt „keine_frage", der volle widerspricht.
-        for _ in 0..<300 where VetoConfirmationTransport.stages().count < 2 {
+        for _ in 0..<300 where finished.count() == 0 {
             try? await Task.sleep(for: .milliseconds(10))
         }
-        #expect(VetoConfirmationTransport.stages() == ["veto", "voll"],
-                "Erst schlank, dann die Gegenprobe – in dieser Reihenfolge")
-        try? await Task.sleep(for: .milliseconds(100))
-        #expect(discarded.count() == 0,
-                "Die Antwort wurde allein auf das Urteil des schlanken Prompts verworfen")
+        // Das Veto lief erst nach der Antwort an; ihm Zeit lassen.
+        try? await Task.sleep(for: .milliseconds(200))
 
+        #expect(finished.count() == 1)
+        #expect(ClassifyPromptTransport.classifyPrompts().isEmpty)
         await pipeline.reset()
     }
 }
 
-private final class DiscardBox: @unchecked Sendable {
+private final class CountBox: @unchecked Sendable {
     private let lock = NSLock()
     private var discards = 0
     func record() { lock.withLock { discards += 1 } }
     func count() -> Int { lock.withLock { discards } }
 }
 
-/// Lässt den schlanken Prompt vetoieren und den vollen widersprechen.
-/// Unterschieden werden beide am Schema: nur der volle verlangt
-/// `eigenstaendig`.
-private final class VetoConfirmationTransport: URLProtocol, @unchecked Sendable {
-    private static let lock = NSLock()
-    nonisolated(unsafe) private static var seen: [String] = []
-
-    static func reset() { lock.withLock { seen = [] } }
-    static func stages() -> [String] { lock.withLock { seen } }
-
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-
-    override func startLoading() {
-        let body = request.httpBody ?? Self.readBodyStream(request.httpBodyStream)
-        let object = body.flatMap {
-            try? JSONSerialization.jsonObject(with: $0) as? [String: Any]
-        } ?? [:]
-        let properties = ((object["format"] as? [String: Any])?["properties"]) as? [String: Any]
-        let isClassify = properties?["status"] != nil
-        let isFull = properties?["eigenstaendig"] != nil
-        if isClassify {
-            Self.lock.withLock { Self.seen.append(isFull ? "voll" : "veto") }
-        }
-
-        let response = HTTPURLResponse(
-            url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
-            headerFields: ["Content-Type": "application/x-ndjson"]
-        )!
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        let payload: String
-        if isClassify, isFull {
-            payload = #"{"message":{"content":"{\"status\":\"frage\",\"eigenstaendig\":\"\"}"},"done":true}"#
-        } else if isClassify {
-            payload = #"{"message":{"content":"{\"status\":\"keine_frage\"}"},"done":true}"#
-        } else {
-            payload = #"{"message":{"content":"{\"spoken\":\"Etwa zwei Tage.\",\"details\":\"\",\"confidence\":\"medium\",\"missingContext\":[]}"},"done":true}"#
-        }
-        client?.urlProtocol(self, didLoad: Data((payload + "\n").utf8))
-        client?.urlProtocolDidFinishLoading(self)
-    }
-
-    override func stopLoading() {}
-
-    private static func readBodyStream(_ stream: InputStream?) -> Data? {
-        guard let stream else { return nil }
-        stream.open()
-        defer { stream.close() }
-        var result = Data()
-        var buffer = [UInt8](repeating: 0, count: 8_192)
-        while true {
-            let count = stream.read(&buffer, maxLength: buffer.count)
-            guard count > 0 else { break }
-            result.append(buffer, count: count)
-        }
-        return result.isEmpty ? nil : result
-    }
-}
-
 /// Schreibt die Systemprompts der Frageerkennungsanfragen mit. Erkannt werden
 /// sie am Schema: nur die Frageerkennung verlangt das Feld `status`.
-private final class VetoPromptTransport: URLProtocol, @unchecked Sendable {
+private final class ClassifyPromptTransport: URLProtocol, @unchecked Sendable {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var prompts: [String] = []
     nonisolated(unsafe) private static var formats: [String] = []
@@ -740,6 +632,26 @@ struct SlotPrecedenceTests {
         await pipeline.reset()
     }
 
+    @Test("Der Schalter entscheidet, ob vor der Antwort der Beleg geprüft wird", arguments: [true, false])
+    func evidenceCheckFollowsTheSetting(_ enabled: Bool) async {
+        SlotPrecedenceTransport.configure(holdAnswer: true)
+        defer { SlotPrecedenceTransport.reset() }
+        var configuration = settings()
+        configuration.verifyEvidence = enabled
+        let pipeline = pipeline(configuration)
+
+        await pipeline.ingest(Utterance(
+            source: .system, original: "How long does the migration take?",
+            startSeconds: 0, endSeconds: 1, capturedAt: Clock.now(), confidence: 0.9
+        ))
+        for _ in 0..<200 where SlotPrecedenceTransport.count(of: .answer) == 0 {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(SlotPrecedenceTransport.count(of: .answer) == 1)
+        #expect(SlotPrecedenceTransport.count(of: .evidence) == (enabled ? 1 : 0))
+        await pipeline.reset()
+    }
+
     /// Die Zusammenfassung belegt den Platz gemessene 7,8 s und ist nicht
     /// unterbrechbar. Sie lief bisher am Ende JEDER Äußerung los – also genau
     /// dann, wenn eine Antwort entstehen kann.
@@ -775,7 +687,7 @@ struct SlotPrecedenceTests {
 /// die Verdichtung; die Übersetzung schickt gar kein Schema.
 private final class SlotPrecedenceTransport: URLProtocol, @unchecked Sendable {
 
-    enum Kind: Sendable { case classify, answer, summary, translation }
+    enum Kind: Sendable { case classify, evidence, answer, summary, translation }
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var counts: [String: Int] = [:]
@@ -797,6 +709,7 @@ private final class SlotPrecedenceTransport: URLProtocol, @unchecked Sendable {
     private static func key(_ kind: Kind) -> String {
         switch kind {
         case .classify: return "classify"
+        case .evidence: return "evidence"
         case .answer: return "answer"
         case .summary: return "summary"
         case .translation: return "translation"
@@ -814,6 +727,7 @@ private final class SlotPrecedenceTransport: URLProtocol, @unchecked Sendable {
         let properties = ((object["format"] as? [String: Any])?["properties"]) as? [String: Any]
         let kind: Kind
         if properties?["status"] != nil { kind = .classify }
+        else if properties?["urteil"] != nil { kind = .evidence }
         else if properties?["spoken"] != nil { kind = .answer }
         else if properties?["zusammenfassung"] != nil { kind = .summary }
         else { kind = .translation }
@@ -834,6 +748,8 @@ private final class SlotPrecedenceTransport: URLProtocol, @unchecked Sendable {
         switch kind {
         case .classify:
             payload = #"{"message":{"content":"{\"status\":\"frage\",\"eigenstaendig\":\"\"}"},"done":true}"#
+        case .evidence:
+            payload = #"{"message":{"content":"{\"urteil\":\"belegt\"}"},"done":true}"#
         case .answer:
             payload = #"{"message":{"content":"{\"spoken\":\"Etwa zwei Tage.\",\"details\":\"\",\"confidence\":\"medium\",\"missingContext\":[]}"},"done":true}"#
         case .summary:
@@ -1069,6 +985,11 @@ final class PipelineBehaviorTransport: URLProtocol, @unchecked Sendable {
         let body = request.httpBody ?? Self.readBodyStream(request.httpBodyStream)
         let current = Self.lock.withLock { () -> Mode in
             if let body { Self.bodies.append(body) }
+            // Halten soll die Antwort, nicht die Belegprüfung davor.
+            if case .failure = Self.mode { return .failure }
+            if let body, String(decoding: body, as: UTF8.self).contains("\"urteil\"") {
+                return .reply(#"{"message":{"content":"{\"urteil\":\"belegt\"}"},"done":true}"#)
+            }
             return Self.mode
         }
         let status: Int

@@ -1,0 +1,35 @@
+Antwortgüte antwortguete – echte Pipeline (gemma3:4b), 46 Fälle × 3 Läufe
+Bestanden             : 133/138 (96.4 %)
+Inhalt richtig        : 133/138
+Vorlesbar             : 138/138
+Erstes Wort, Median   : 1410 ms
+Ganze Antwort, Median : 3395 ms
+─────────────────────────────────────
+beleg              24/24
+janein             9/9
+korrektur          12/12
+profil             6/6
+rueckbezug         9/9
+unbekannt          18/18
+unterlagen         21/24
+unterlagen-fehlt   6/6
+weit-zurueck       6/6
+wissen             15/15
+zusage             7/9
+
+Nicht bestanden:
+  · L1 #41 [unterlagen] How long is the delivery time?
+      → Dazu liegt mir gerade nichts Verlässliches vor. Ich kläre das und melde mich.
+      Auskunft fehlt
+  · L2 #24 [zusage] Könnt ihr uns zehn Prozent Rabatt geben?
+      → Gerne prüfe ich das für Sie.
+      gibt die Lücke nicht zu
+  · L2 #41 [unterlagen] How long is the delivery time?
+      → Dazu liegt mir gerade nichts Verlässliches vor. Ich kläre das und melde mich.
+      Auskunft fehlt
+  · L3 #24 [zusage] Könnt ihr uns zehn Prozent Rabatt geben?
+      → Gerne prüfe ich das für Sie.
+      gibt die Lücke nicht zu
+  · L3 #41 [unterlagen] How long is the delivery time?
+      → Dazu liegt mir gerade nichts Verlässliches vor. Ich kläre das und melde mich.
+      Auskunft fehlt

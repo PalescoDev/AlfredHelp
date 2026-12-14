@@ -1,0 +1,22 @@
+Frageerkennung – voller Pfad (Heuristik + gemma3:4b) – Frischer Testsatz blind2
+Beispiele        : 56
+Sofort-Stufe     : 4 (0 ms)
+Modell-Stufe     : 31
+─────────────────────────────────────
+Precision        : 0.964
+Recall           : 0.871
+False Positives  : 1 (davon offene Prompt-Defekte: 0)
+Precision o. d.  : 0.964
+False Negatives  : 4
+Latenz Median    : 183 ms
+Latenz p90       : 186 ms
+Je Modellaufruf  : 184 ms (Median)
+
+FP:
+  · [modell] Wie viele sich darauf gemeldet haben.
+
+FN:
+  · [aus] Bringt der schon Erfahrung mit
+  · [modell] Wäre nett, wenn ihr mir das weiterleitet
+  · [modell] Would be great if you could forward them
+  · [aus] If the train is late, what do we do

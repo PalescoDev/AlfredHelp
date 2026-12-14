@@ -11,7 +11,8 @@
 
 - Sie erfasst den Systemton, zum Beispiel aus Teams, Zoom oder dem Browser.
 - Sie übersetzt live ins Deutsche und erkennt Fragen.
-- Sie schlägt kurze Antworten vor.
+- Sie schlägt kurze Antworten vor, auf Wunsch mit Wissen aus deinen eigenen Dateien.
+- Sie prüft vorher, ob die Antwort belegt ist, und sagt meist ehrlich, wenn etwas fehlt.
 - Sie kann das eigene Fenster bei einer Bildschirmfreigabe verbergen.
 - Sie schreibt das Gespräch auf Wunsch lokal mit und legt es als lesbares Transskript ab.
 
@@ -29,10 +30,48 @@
 
 *Was den Mac verlässt: nichts.*
 
-## Was die neue Fassung besser macht
+## Neu in Version 1.2.0
 
-Alle Zahlen sind am laufenden Dienst gemessen, nicht geschätzt – jeweils gegen den
-eingespielten Vorgängerstand, auf derselben Maschine und mit demselben Modell.
+| Was | Vorher (1.1.0) | Jetzt (1.2.0) | Was du davon hast |
+|---|---|---|---|
+| Richtige Antworten im Test | 48 % | **87 %** | Du kannst dich öfter auf den Vorschlag verlassen |
+| Antwort, obwohl niemand gefragt hat (56 Testsätze) | 7-mal | **1-mal** | Weniger Karten, die nur ablenken |
+| Übersehene Fragen (56 Testsätze) | 13 | **4** | Du musst seltener selbst nachhelfen |
+| Fehlt eine Information | Antwort wurde oft erfunden | **Meist: „Das kläre ich und melde mich“** | Weniger falsche Namen und Zusagen |
+| Wissen aus eigenen Dateien | ging nicht | **Ordner auswählen genügt** | Antworten mit deinen echten Daten |
+| Erstes Wort der Antwort | **nach etwa 0,6–0,7 s** | nach etwa 1,2–1,4 s | Der Preis für die Prüfung, abschaltbar |
+
+Gemessen mit `gemma3:4b` auf demselben Mac, an frischen Testsätzen, an denen nichts
+abgestimmt wurde. Das erste Wort wurde zusätzlich am Abstimmsatz gemessen. Ein Teil der Testfragen
+braucht eigene Unterlagen, die 1.1.0 noch nicht lesen konnte. Ohne diese Fragen steigt der
+Anteil richtiger Antworten von 56 % auf 83 %.
+
+### Die neuen Funktionen
+
+**Eigene Unterlagen.** Wähle unter *Einstellungen › Antworten › Eigene Unterlagen* einen
+Ordner mit `.md`-, `.txt`- oder PDF-Dateien, zum Beispiel Produktblätter, Preise oder
+Notizen. Fragt jemand „Was wiegt die Pumpe?“, sucht AlfredHelp die passende Stelle heraus.
+Die Dateien werden nur gelesen und bleiben auf deinem Mac. Ohne Ordner ändert sich nichts.
+
+**Erst prüfen, dann antworten.** Fragt jemand nach einer konkreten Angabe, prüft AlfredHelp zuerst, ob sie
+im Gespräch, in deinem Profil oder in deinen Unterlagen steht. Fehlt sie, schlägt die App
+einen ehrlichen Satz vor, statt etwas zu erfinden. Wer lieber schneller Antworten hat,
+schaltet die Prüfung unter *Einstellungen › Antworten* ab.
+
+**Erfundene Personennamen werden verworfen.** Nennt das Modell eine „Frau Schmidt“, die nirgends
+vorkommt, wird der Name nicht angezeigt.
+
+**Fragen werden besser erkannt.** Ausrufe („Wie schnell das ging“), Wünsche und abgebrochene
+Sätze lösen seltener eine Antwort aus. Fragen ohne Fragezeichen wie „Passen die in den Raum“
+gehen seltener verloren.
+
+AlfredHelp macht weiterhin Fehler: Im Test waren 13 von 100 Antworten nicht richtig. Manchmal
+nennt die App noch etwas, das niemand gesagt hat. Prüfe wichtige Angaben, bevor du sie vorliest.
+
+## Was Version 1.1.0 verbessert hat
+
+Die Zahlen sind am laufenden Dienst gemessen, auf derselben Maschine und mit demselben
+Modell. „Vorher“ ist ein Zwischenstand der Entwicklung, nicht Version 1.0.1.
 
 ### Tempo
 
@@ -40,10 +79,8 @@ eingespielten Vorgängerstand, auf derselben Maschine und mit demselben Modell.
 |---|---|---|
 | Modell-Neustarts bei 19 Anfragen | 13 | **0** |
 | Antwort bis zum ersten Wort | 1188 ms | **103 ms** |
-| … unter Speicherdruck | 4791–5604 ms, teils gar keine Antwort | **103 ms** |
 | Antwort, während eine Übersetzung läuft | 1053–1115 ms | **678–746 ms** |
 | Antworttext mit einer Zahl darin sichtbar nach | 2563–3751 ms | **sofort, Satz für Satz** |
-| Frage erkannt, Median | 544 ms | **187 ms** |
 
 Ursache war in allen Fällen dieselbe: Ollama hält je Modellprozess genau ein
 Kontextfenster, und vier Rollen forderten dasselbe Modell mit vier verschiedenen
@@ -68,7 +105,7 @@ die niemand wollte – und belegte dabei den einzigen Ollama-Platz.
 Dass der Recall gleich bleibt, ist der eigentliche Punkt: die Präzision ist nicht
 dadurch gestiegen, dass die App vorsichtiger wurde und echte Fragen verpasst.
 
-**Offen:** neun Fehlalarme bleiben, alle aus neu formulierten Fällen derselben vier
+**Stand 1.1.0:** neun Fehlalarme blieben (in 1.2.0 ist es noch einer), alle aus neu formulierten Fällen derselben vier
 Familien. Der Prompt hat die Wortlaute gelernt, nicht die Muster. Sie sind im Test
 namentlich geduldet, damit kein *anderer* Fehlalarm unbemerkt dazukommt.
 
@@ -85,7 +122,7 @@ Zustände, die man im Gespräch umschaltet, liegen in der Menüleiste; Einstellu
 Einstellungen. Millisekunden und Tok/s sind von der Antwortkarte verschwunden – sie
 standen neben dem Satz, den man vorlesen soll.
 
-### Neu in dieser Fassung
+### Neu in 1.1.0
 
 - **Lesbares Transskript.** Neben den JSON-Protokollen entsteht `Transskript.md`:
   neuestes Gespräch zuerst, mit Datum, Dauer und Ausgangssprache. Das lokale Modell
@@ -127,7 +164,14 @@ Wie ich KI im Entwicklungsprozess eingesetzt habe, welche Aufgaben die Subagente
 
 ## Installation
 
-Nach dem Release findest du das signierte ZIP auf der [Release-Seite](https://github.com/PalescoDev/AlfredHelp/releases). Entpacke es und ziehe `dist/AlfredHelp.app` in den Programme-Ordner.
+**[Neueste Version herunterladen](https://github.com/PalescoDev/AlfredHelp/releases/latest)**
+
+1. `AlfredHelp-v….zip` laden und entpacken.
+2. `AlfredHelp.app` aus dem Ordner `dist` in den Programme-Ordner ziehen und öffnen.
+3. macOS blockiert den ersten Start, denn die App ist **nicht von Apple notarisiert**. Öffne dann
+   *Systemeinstellungen › Datenschutz & Sicherheit* und klicke bei AlfredHelp auf *Dennoch öffnen*.
+
+Lade die App nur von der [Release-Seite](https://github.com/PalescoDev/AlfredHelp/releases). Die Prüfsumme steht in `AlfredHelp-v….zip.sha256`.
 
 Beim ersten Start richtet AlfredHelp fehlende Komponenten ein. Dafür braucht es Internet. Für die Nutzung danach nicht.
 
@@ -141,6 +185,7 @@ Beim ersten Start richtet AlfredHelp fehlende Komponenten ein. Dafür braucht es
 - Mithören startet erst nach einem Klick. Der Autostart ist standardmäßig aus.
 - Der Ton wird verarbeitet, aber nicht als Audiodatei gespeichert.
 - Spracherkennung, Übersetzung und Antworten laufen lokal.
+- Eigene Unterlagen liest die App nur, wenn du einen Ordner auswählst. Sie verändert sie nicht, und sie bleiben auf deinem Mac.
 - Gesprächsprotokolle werden beim Stoppen unter `~/Library/Application Support/AlfredHelp/Protokolle` gespeichert; der Ordner lässt sich in den Einstellungen ändern. Du kannst das Mitschreiben auch ganz abschalten.
 - macOS verwaltet die nötige Freigabe. AlfredHelp fragt sie höchstens einmal ab.
 

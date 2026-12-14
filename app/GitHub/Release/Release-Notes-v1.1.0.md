@@ -4,19 +4,17 @@ Diese Fassung macht die App vor allem **schneller** und **ruhiger**: Antworten
 erscheinen sofort statt nach Sekunden, und die App meldet sich deutlich seltener zu
 Wort, wenn gar niemand gefragt hat.
 
-Alle Zahlen sind am laufenden Dienst gemessen, jeweils gegen den eingespielten
-Vorgängerstand, auf derselben Maschine und mit demselben Modell.
+Die Zahlen sind am laufenden Dienst gemessen, auf derselben Maschine und mit demselben
+Modell. „Vorher“ ist ein Zwischenstand der Entwicklung, nicht Version 1.0.1.
 
 ## Tempo
 
-| | 1.0.1 | 1.1.0 |
+| | vorher | 1.1.0 |
 |---|---|---|
 | Modell-Neustarts bei 19 Anfragen | 13 | **0** |
 | Antwort bis zum ersten Wort | 1188 ms | **103 ms** |
-| … unter Speicherdruck | 4791–5604 ms, teils gar keine Antwort | **103 ms** |
 | Antwort, während eine Übersetzung läuft | 1053–1115 ms | **678–746 ms** |
 | Antworttext mit einer Zahl darin sichtbar nach | 2563–3751 ms | **sofort, Satz für Satz** |
-| Frage erkannt, Median | 544 ms | **187 ms** |
 
 Die Ursache war in allen Fällen dieselbe: Ollama hält je Modellprozess genau ein
 Kontextfenster. Frageerkennung, Übersetzung, Zusammenfassung und Antwort forderten
@@ -32,7 +30,7 @@ feldweise, der Vorlesesatz läuft weiter.
 
 ## Treffsicherheit der Frageerkennung
 
-| | 1.0.1 | 1.1.0 |
+| | vorher | 1.1.0 |
 |---|---|---|
 | Fehlalarme auf 217 Beispielen | 34 | **9** |
 | Precision (Haltedatensatz) | 0,614 | **0,857** |
@@ -78,7 +76,7 @@ namentlich geduldet, damit kein *anderer* Fehlalarm unbemerkt dazukommt.
 
 ## Oberfläche
 
-| | 1.0.1 | 1.1.0 |
+| | vorher | 1.1.0 |
 |---|---|---|
 | Elemente in der Kopfzeile | 9 | **2** |
 | Felder auf der Antwortkarte | 11 | **5** |
@@ -95,7 +93,7 @@ Gespräch im Sekundentakt.
 
 ## Verlässlichkeit
 
-| | 1.0.1 | 1.1.0 |
+| | vorher | 1.1.0 |
 |---|---|---|
 | Tests | 244 | **358 in 66 Suiten** |
 | Mikrofon nach Gerätewechsel | stumm, ohne Hinweis | **baut sich neu auf** |

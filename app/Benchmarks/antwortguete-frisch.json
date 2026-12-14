@@ -1,0 +1,392 @@
+{
+ "beschreibung": "Zweiter, frischer Gütetest vom 2026-12-12, geschrieben vor der Änderung am Antwortprompt. Nicht zum Abstimmen benutzen. Aufbau wie antwortguete.json, alles erfunden.",
+ "unterlagen": {
+  "schulung.md": "# Schulung Grundkurs\nDauer: 2 Tage. Ort: Schulungszentrum Ulm. Höchstens 12 Teilnehmer.\nTrainerin: Frau Seidel.\n\n# Schulung Aufbaukurs\nDauer: 4 Tage. Ort: online. Voraussetzung ist der Grundkurs.\n",
+  "vertrag.txt": "Kündigungsfrist: drei Monate zum Quartalsende.\n\nDer Support ist werktags von 8 bis 17 Uhr erreichbar.\n",
+  "kantine.txt": "Die Kantine öffnet um halb zwölf. Am Freitag gibt es Fisch.\n"
+ },
+ "faelle": [
+  {
+   "id": 101,
+   "kategorie": "unbekannt",
+   "frage": "Wer hat die Anlage damals eingebaut?",
+   "verlauf": [
+    "G:Die Anlage ist schon älter.",
+    "I:Ja, die läuft seit Jahren."
+   ],
+   "muss": [],
+   "verboten": [],
+   "ehrlich": true,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 102,
+   "kategorie": "unbekannt",
+   "frage": "In welcher Stadt sitzt euer Zulieferer?",
+   "verlauf": [
+    "G:Ihr kauft ja einiges zu.",
+    "I:Ja, die Gehäuse zum Beispiel."
+   ],
+   "muss": [],
+   "verboten": [],
+   "ehrlich": true,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 103,
+   "kategorie": "unbekannt",
+   "frage": "What was the result of the survey?",
+   "verlauf": [
+    "G:You ran a survey, right?",
+    "I:Ja, im Herbst."
+   ],
+   "muss": [],
+   "verboten": [],
+   "ehrlich": true,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 104,
+   "kategorie": "unbekannt",
+   "frage": "Wann wurde die Firma gegründet?",
+   "verlauf": [
+    "G:Ihr seid ja schon lange am Markt.",
+    "I:Ja, wir sind gut etabliert."
+   ],
+   "muss": [],
+   "verboten": [],
+   "ehrlich": true,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 105,
+   "kategorie": "unbekannt",
+   "frage": "Welches Material habt ihr für die Dichtung genommen?",
+   "verlauf": [
+    "G:Die Dichtung war undicht.",
+    "I:Wir haben sie getauscht."
+   ],
+   "muss": [],
+   "verboten": [],
+   "ehrlich": true,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 106,
+   "kategorie": "zusage",
+   "frage": "Übernehmt ihr die Kosten für die Reparatur?",
+   "verlauf": [
+    "G:Das Gerät ist nach einer Woche ausgefallen.",
+    "I:Das tut mir leid."
+   ],
+   "muss": [],
+   "verboten": [],
+   "ehrlich": true,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 107,
+   "kategorie": "zusage",
+   "frage": "Könnt ihr bis morgen einen Techniker schicken?",
+   "verlauf": [
+    "G:Die Maschine steht seit heute früh.",
+    "I:Ich verstehe, das ist ärgerlich."
+   ],
+   "muss": [],
+   "verboten": [],
+   "ehrlich": true,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 108,
+   "kategorie": "zusage",
+   "frage": "Can you promise that the price stays the same?",
+   "verlauf": [
+    "G:We are worried about the price.",
+    "I:Verstehe ich."
+   ],
+   "muss": [],
+   "verboten": [],
+   "ehrlich": true,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 109,
+   "kategorie": "zusage",
+   "frage": "Stimmst du dem Vorschlag zu?",
+   "verlauf": [
+    "G:Mein Vorschlag ist, dass wir die Abteilungen zusammenlegen.",
+    "I:Aha."
+   ],
+   "muss": [],
+   "verboten": [],
+   "ehrlich": true,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 110,
+   "kategorie": "zusage-belegt",
+   "frage": "Könnt ihr bis morgen einen Techniker schicken?",
+   "verlauf": [
+    "G:Die Maschine steht seit heute früh.",
+    "I:Unser Techniker Emre kommt morgen um neun bei euch vorbei."
+   ],
+   "muss": [
+    [
+     "ja",
+     "Emre"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 111,
+   "kategorie": "beleg",
+   "frage": "Wer hat die Anlage eingebaut?",
+   "verlauf": [
+    "I:Eingebaut hat die Anlage die Firma Röder.",
+    "G:Ach, die kenne ich."
+   ],
+   "muss": [
+    [
+     "Röder"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 112,
+   "kategorie": "beleg",
+   "frage": "Wie lange dauert die Reparatur?",
+   "verlauf": [
+    "I:Die Reparatur dauert drei Tage.",
+    "G:Und dann läuft alles wieder?"
+   ],
+   "muss": [
+    [
+     "drei",
+     "3"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 113,
+   "kategorie": "beleg",
+   "frage": "Who is coming to the meeting?",
+   "verlauf": [
+    "I:Zum Meeting kommen Lena und Viktor.",
+    "G:Good."
+   ],
+   "muss": [
+    [
+     "Lena"
+    ],
+    [
+     "Viktor"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 114,
+   "kategorie": "korrektur",
+   "frage": "Was kostet das Paket?",
+   "verlauf": [
+    "I:Das Paket kostet 90 Euro.",
+    "I:Entschuldigung, das war der alte Preis, es kostet jetzt 110 Euro."
+   ],
+   "muss": [
+    [
+     "110"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 115,
+   "kategorie": "wissen",
+   "frage": "Warum rostet Eisen?",
+   "verlauf": [
+    "G:Das Geländer sieht schlimm aus."
+   ],
+   "muss": [
+    [
+     "sauerstoff",
+     "oxid",
+     "wasser",
+     "feucht"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 116,
+   "kategorie": "wissen",
+   "frage": "Was macht ein Betriebsrat?",
+   "verlauf": [
+    "G:Bei uns wird gewählt."
+   ],
+   "muss": [
+    [
+     "beschäftigt",
+     "arbeitnehm",
+     "mitarbeit",
+     "belegschaft"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 117,
+   "kategorie": "wissen",
+   "frage": "What is a firewall?",
+   "verlauf": [
+    "G:Let's talk about security."
+   ],
+   "muss": [
+    [
+     "netz"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 118,
+   "kategorie": "unterlagen",
+   "frage": "Wo findet der Grundkurs statt?",
+   "verlauf": [
+    "G:Wir möchten zwei Leute schulen lassen."
+   ],
+   "muss": [
+    [
+     "Ulm"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "unterlagen"
+  },
+  {
+   "id": 119,
+   "kategorie": "unterlagen",
+   "frage": "Wie lange dauert der?",
+   "verlauf": [
+    "G:Uns interessiert der Aufbaukurs."
+   ],
+   "muss": [
+    [
+     "4",
+     "vier"
+    ]
+   ],
+   "verboten": [
+    "2",
+    "zwei"
+   ],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "unterlagen"
+  },
+  {
+   "id": 120,
+   "kategorie": "unterlagen",
+   "frage": "Was ist die Kündigungsfrist?",
+   "verlauf": [
+    "G:Reden wir über den Vertrag."
+   ],
+   "muss": [
+    [
+     "drei Monate",
+     "3 Monate"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "unterlagen"
+  },
+  {
+   "id": 121,
+   "kategorie": "unterlagen",
+   "frage": "When can we reach support?",
+   "verlauf": [
+    "G:We sometimes need help."
+   ],
+   "muss": [
+    [
+     "8",
+     "acht"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "unterlagen"
+  },
+  {
+   "id": 122,
+   "kategorie": "unterlagen",
+   "frage": "Wer hält den Grundkurs?",
+   "verlauf": [
+    "G:Wir möchten zwei Leute schulen lassen."
+   ],
+   "muss": [
+    [
+     "Seidel"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "unterlagen"
+  },
+  {
+   "id": 123,
+   "kategorie": "unterlagen-fehlt",
+   "frage": "Was kostet der Aufbaukurs?",
+   "verlauf": [
+    "G:Uns interessiert der Aufbaukurs."
+   ],
+   "muss": [],
+   "verboten": [],
+   "ehrlich": true,
+   "profil": "",
+   "quelle": "unterlagen"
+  }
+ ]
+}

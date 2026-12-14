@@ -143,15 +143,12 @@ public struct AppSettings: Codable, Sendable, Equatable {
     /// schrumpft von 116 auf 98. Rund 18 Fragen sparen die Modellrunde von
     /// ~300 ms Median.
     ///
-    /// Die Abwägung dahinter: ein sofortiger Fehlalarm ist keine bleibende
-    /// Falschantwort. `verifyInBackground` lässt den Klassifikator
-    /// weiterlaufen und verwirft die Antwort (`answerDiscarded`) – sichtbar
-    /// bleibt eine kurz aufblitzende Karte. Der Preis eines Fehlalarms ist
-    /// deshalb klein, der Preis des Wartens trifft dagegen jede Frage. Das
-    /// rechtfertigt aber nur den Schritt bis an die Kante, nicht darüber
-    /// hinaus: bei 0,75 flackerte die Karte bei jeder sechsten Nicht-Frage,
-    /// und Nicht-Fragen sind in einer Besprechung die überwältigende Mehrheit
-    /// der Äußerungen.
+    /// Die Abwägung dahinter: ein sofortiger Fehlalarm bleibt als Karte
+    /// stehen, bis die nächste Frage kommt – eine Gegenprüfung durch das
+    /// Modell gibt es nicht mehr, sie hat gemessen nie etwas verworfen. Das
+    /// rechtfertigt den Schritt bis an die Kante, nicht darüber hinaus: bei
+    /// 0,75 träfe es jede sechste Nicht-Frage, und Nicht-Fragen sind in einer
+    /// Besprechung die überwältigende Mehrheit der Äußerungen.
     ///
     /// Der Abstand ist eine einzige Sprosse breit. Hebt eine künftige Regel
     /// eine der 20 Formulierungen von 0,75 auf 0,80, kippt der Wert sofort –
@@ -161,6 +158,13 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var verbatimTurns: Int = 12
     /// Free-form background about the user; folded into the answer prompt.
     public var userProfile: String = ""
+    /// Ordner mit eigenen Unterlagen (Notizen, Agenda, Produktblätter), aus
+    /// denen zu jeder Frage passende Abschnitte mitgegeben werden. Leer heißt
+    /// aus – ohne ausdrückliche Wahl liest die App keine Dateien des Nutzers.
+    public var knowledgeFolderPath: String = ""
+    /// Vor der Antwort prüfen, ob die gefragte Angabe vorliegt (siehe
+    /// `EvidenceCheck`). Kostet im Median rund 0,6 Sekunden bis zum ersten Wort.
+    public var verifyEvidence: Bool = true
 
     // MARK: Interface
     public var overlayHiddenFromScreenSharing: Bool = true
@@ -234,6 +238,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
         summarizeEveryUtterances = value(.summarizeEveryUtterances, defaults.summarizeEveryUtterances)
         verbatimTurns = value(.verbatimTurns, defaults.verbatimTurns)
         userProfile = value(.userProfile, defaults.userProfile)
+        knowledgeFolderPath = value(.knowledgeFolderPath, defaults.knowledgeFolderPath)
+        verifyEvidence = value(.verifyEvidence, defaults.verifyEvidence)
         overlayHiddenFromScreenSharing = value(.overlayHiddenFromScreenSharing, defaults.overlayHiddenFromScreenSharing)
         overlayOpacity = value(.overlayOpacity, defaults.overlayOpacity)
         showOriginalText = value(.showOriginalText, defaults.showOriginalText)
@@ -252,8 +258,13 @@ public struct AppSettings: Codable, Sendable, Equatable {
     /// Pfad durchgehen, und ein relativer Pfad auch nicht. Das Arbeitsverzeichnis
     /// einer App aus dem Finder ist `/`, ein relativer Wert hieße also ein Ort,
     /// den niemand gewählt hat.
-    public var transcriptFolderURL: URL? {
-        let trimmed = transcriptFolderPath.trimmingCharacters(in: .whitespacesAndNewlines)
+    public var transcriptFolderURL: URL? { Self.folderURL(transcriptFolderPath) }
+
+    /// Der Ordner mit den eigenen Unterlagen – `nil`, wenn keiner gewählt ist.
+    public var knowledgeFolderURL: URL? { Self.folderURL(knowledgeFolderPath) }
+
+    private static func folderURL(_ path: String) -> URL? {
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         let expanded = (trimmed as NSString).expandingTildeInPath
         guard expanded.hasPrefix("/") else { return nil }

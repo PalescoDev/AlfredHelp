@@ -194,6 +194,11 @@ private struct AnswerSettings: View {
                 Text("„Gesprächssprache“ formuliert die Antwort so, dass sie direkt ausgesprochen werden kann.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+
+                Toggle("Vor der Antwort prüfen, ob die Angabe belegt ist", isOn: $model.settings.verifyEvidence)
+                Text("Fehlt die Angabe, sagt die Antwort das, statt etwas zu erfinden. Abgeschaltet kommt das erste Wort etwa 0,6 Sekunden früher, aber Namen und Zusagen können häufiger frei erfunden sein.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Empfindlichkeit") {
@@ -261,6 +266,10 @@ private struct AnswerSettings: View {
                         RoundedRectangle(cornerRadius: 6)
                             .strokeBorder(.quaternary, lineWidth: 1)
                     )
+            }
+
+            Section("Eigene Unterlagen") {
+                KnowledgeFolderRow(model: model)
             }
         }
         .formStyle(.grouped)
@@ -336,6 +345,70 @@ private struct AppearanceSettings: View {
 /// Eigene Ansicht, nicht nur ein paar Zeilen im Abschnitt: hier steckt
 /// Zustand (der Dialog, der Hinweis nach dem Umstellen), und der soll sich
 /// nicht durch den ganzen Darstellungs-Tab ziehen.
+/// Der Ordner, aus dem Antworten Fakten nehmen dürfen, die im Gespräch noch
+/// nicht gefallen sind.
+private struct KnowledgeFolderRow: View {
+    @Bindable var model: AppModel
+    /// `nil`, solange nicht gezählt wurde; `-1`, wenn der Ordner fehlt.
+    @State private var fileCount: Int?
+
+    var body: some View {
+        let folder = model.settings.knowledgeFolderURL
+
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Notizen, Agenda oder Produktblätter (Text, Markdown, PDF). Zu jeder Frage gehen die passenden Abschnitte an das lokale Modell.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            LabeledContent("Ordner") {
+                Text(folder.map(TranscriptFolderRow.readablePath) ?? "Keiner gewählt")
+                    .help(folder?.path ?? "")
+            }
+
+            HStack {
+                if folder != nil, let fileCount {
+                    if fileCount > 0 {
+                        Text("\(fileCount) lesbare Dateien")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Label(
+                            fileCount < 0 ? "Ordner nicht gefunden" : "Keine lesbaren Dateien",
+                            systemImage: "exclamationmark.triangle"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                    }
+                }
+                Spacer()
+                Button("Ordner wählen …") { chooseFolder() }
+                Button("Entfernen") { model.settings.knowledgeFolderPath = "" }
+                    .disabled(folder == nil)
+                    .help("Antworten wieder ohne eigene Unterlagen – die Dateien bleiben unberührt")
+            }
+        }
+        .task(id: model.settings.knowledgeFolderPath) {
+            fileCount = nil
+            guard let folder else { return }
+            fileCount = await Task.detached {
+                FileManager.default.fileExists(atPath: folder.path)
+                    ? KnowledgeBase.files(in: folder).count : -1
+            }.value
+        }
+    }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.message = "Ordner mit deinen Unterlagen wählen"
+        panel.prompt = "Auswählen"
+        guard panel.runModal() == .OK, let chosen = panel.url else { return }
+        model.settings.knowledgeFolderPath = chosen.standardizedFileURL.path
+    }
+}
+
 private struct TranscriptFolderRow: View {
     @Bindable var model: AppModel
 
@@ -455,6 +528,7 @@ private struct PrivacyInfo: View {
                 bullet("Der Ton wird je nach Auswahl über ScreenCaptureKit oder einen Core-Audio-Tap direkt im System abgegriffen und nie auf die Festplatte geschrieben.")
                 bullet("Die Spracherkennung läuft mit Apples geräteinternen Modellen – ohne Netzwerkverbindung.")
                 bullet("Übersetzung, Frageerkennung und Antworten laufen über Ollama auf 127.0.0.1. Es gibt in dieser App keinen Code, der Gesprächsinhalte an eine andere Adresse sendet.")
+                bullet("Eigene Unterlagen werden nur gelesen, wenn du unter „Antworten › Eigene Unterlagen“ einen Ordner wählst. Auch sie bleiben auf diesem Mac.")
                 bullet("Ohne Internetverbindung funktioniert die App vollständig, sobald die Modelle einmal geladen sind.")
                 bullet("Das Protokoll bleibt im Arbeitsspeicher; beim Stoppen wird es – sofern aktiviert – ausschließlich lokal abgelegt: in „Application Support/AlfredHelp/Protokolle“ oder in dem Ordner, der unter „Darstellung › Protokolle“ gewählt wurde.")
 

@@ -366,7 +366,7 @@ public actor ConversationMemory {
             .joined(separator: " ")
     }
 
-    private static func relevanceTerms(in text: String) -> [String] {
+    static func relevanceTerms(in text: String) -> [String] {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
             .lowercased()
             .split { !$0.isLetter && !$0.isNumber }

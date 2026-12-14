@@ -21,6 +21,11 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 cp "$BIN_PATH" "$APP/Contents/MacOS/$BINARY_NAME"
+# Die Debug-Einträge der Symboltabelle nennen die vollen Pfade des Baurechners
+# samt Benutzername. In einer weitergegebenen App haben sie nichts verloren.
+if [ "$CONFIG" = "release" ]; then
+  strip -S "$APP/Contents/MacOS/$BINARY_NAME"
+fi
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE.txt"
 if [ -n "${APP_VERSION:-}" ]; then

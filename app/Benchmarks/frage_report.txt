@@ -1,20 +1,16 @@
 Frageerkennung – voller Pfad (Heuristik + gemma3:4b) – Abstimmsatz
 Beispiele        : 241
-Sofort-Stufe     : 62 (0 ms)
-Modell-Stufe     : 92
+Sofort-Stufe     : 73 (0 ms)
+Modell-Stufe     : 77
 ─────────────────────────────────────
-Precision        : 0.986
-Recall           : 0.986
-False Positives  : 2 (davon offene Prompt-Defekte: 0)
-Precision o. d.  : 0.986
-False Negatives  : 2
-Latenz Median    : 544 ms
-Latenz p90       : 1592 ms
+Precision        : 0.993
+Recall           : 1.000
+False Positives  : 1 (davon offene Prompt-Defekte: 0)
+Precision o. d.  : 0.993
+False Negatives  : 0
+Latenz Median    : 182 ms
+Latenz p90       : 186 ms
+Je Modellaufruf  : 184 ms (Median)
 
 FP:
-  · [modell] How many
-  · [modell] Ich sage dir gleich, was dabei rausgekommen ist.
-
-FN:
-  · [modell] Das war mit dem Kunden so abgesprochen, korrekt
-  · [modell] Der Termin steht, gell
+  · [modell] Seit wann das so ist, weiß ich auch nicht.

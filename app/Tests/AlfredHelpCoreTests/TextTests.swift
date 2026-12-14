@@ -101,7 +101,7 @@ struct QuestionHeuristicTests {
     }
 
     @Test("Elliptische Kurzfragen gehen zur Prüfung statt verloren", arguments: [
-        "Wie lange", "Wie viel denn", "How many", "Wozu"
+        "Wie lange", "Wie viel denn", "Seit wann", "Wozu"
     ])
     func detectsEllipticalQuestions(_ text: String) {
         // Mittlere Konfidenz: nicht verlieren, aber der Klassifikator prüft

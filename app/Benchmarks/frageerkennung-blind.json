@@ -1,0 +1,670 @@
+{
+ "beschreibung": "Frischer Testsatz vom 2026-12-12, geschrieben BEVOR die Satzbau-Regeln entstanden. Er darf nicht zum Abstimmen benutzt werden: wer an ihm einen Fehler sieht und behebt, muss danach einen neuen schreiben.",
+ "beispiele": [
+  {
+   "text": "Wie lange wir darauf gewartet haben.",
+   "kontext": "Das Projekt ist endlich durch.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "ausruf"
+  },
+  {
+   "text": "Wie schnell das am Ende doch ging.",
+   "kontext": "Der Umbau ist abgeschlossen.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "ausruf"
+  },
+  {
+   "text": "Wie oft der schon angerufen hat.",
+   "kontext": "Der Kunde hat wieder angerufen.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "ausruf"
+  },
+  {
+   "text": "Wie gut ihr das hinbekommen habt.",
+   "kontext": "Die Präsentation lief gut.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "ausruf"
+  },
+  {
+   "text": "Was wir da alles gefunden haben.",
+   "kontext": "Das Lager ist aufgeräumt.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "ausruf"
+  },
+  {
+   "text": "Was für eine Summe für drei Schrauben.",
+   "kontext": "Die Rechnung kam gestern.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "ausruf"
+  },
+  {
+   "text": "What a relief that was.",
+   "kontext": "The migration is done.",
+   "lang": "en",
+   "label": "keine",
+   "kategorie": "ausruf"
+  },
+  {
+   "text": "How many tickets we closed this week.",
+   "kontext": "We cleaned up the backlog.",
+   "lang": "en",
+   "label": "keine",
+   "kategorie": "ausruf"
+  },
+  {
+   "text": "How long they made us wait.",
+   "kontext": "The vendor finally replied.",
+   "lang": "en",
+   "label": "keine",
+   "kategorie": "ausruf"
+  },
+  {
+   "text": "What a great team effort.",
+   "kontext": "The demo went fine.",
+   "lang": "en",
+   "label": "keine",
+   "kategorie": "ausruf"
+  },
+  {
+   "text": "Wie lange habt ihr darauf gewartet",
+   "kontext": "Das Projekt ist endlich durch.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "ausruf-gegenstueck"
+  },
+  {
+   "text": "Wie oft ruft der denn an",
+   "kontext": "Der Kunde hat wieder angerufen.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "ausruf-gegenstueck"
+  },
+  {
+   "text": "Wie schnell geht das bei euch",
+   "kontext": "Wir planen den Umbau.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "ausruf-gegenstueck"
+  },
+  {
+   "text": "Was für eine Summe steht da drauf",
+   "kontext": "Die Rechnung kam gestern.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "ausruf-gegenstueck"
+  },
+  {
+   "text": "Was für ein System setzt ihr im Moment ein",
+   "kontext": "Wir haben zwei Anbieter.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "ausruf-gegenstueck"
+  },
+  {
+   "text": "How many tickets did you close this week",
+   "kontext": "We cleaned up the backlog.",
+   "lang": "en",
+   "label": "frage",
+   "kategorie": "ausruf-gegenstueck"
+  },
+  {
+   "text": "How long did they make you wait",
+   "kontext": "The vendor finally replied.",
+   "lang": "en",
+   "label": "frage",
+   "kategorie": "ausruf-gegenstueck"
+  },
+  {
+   "text": "What a typical rollout looks like, can you walk me through that",
+   "kontext": "We are planning the rollout.",
+   "lang": "en",
+   "label": "frage",
+   "kategorie": "ausruf-gegenstueck"
+  },
+  {
+   "text": "How many people work on that",
+   "kontext": "We have two options.",
+   "lang": "en",
+   "label": "frage",
+   "kategorie": "ausruf-gegenstueck"
+  },
+  {
+   "text": "Was wir noch brauchen, habt ihr das dabei",
+   "kontext": "Es gibt noch offene Punkte.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "ausruf-gegenstueck"
+  },
+  {
+   "text": "Wäre gut, wenn die bis Montag läuft.",
+   "kontext": "Die Anlage steht noch.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "wunsch"
+  },
+  {
+   "text": "Wäre hilfreich, wenn vorne eine Zusammenfassung steht.",
+   "kontext": "Der Bericht ist lang.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "wunsch"
+  },
+  {
+   "text": "Wär super, wenn das mit dem großen Raum klappt.",
+   "kontext": "Die Räume sind knapp.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "wunsch"
+  },
+  {
+   "text": "Schön wäre es, wenn alles beim ersten Mal geht.",
+   "kontext": "Wir testen morgen.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "wunsch"
+  },
+  {
+   "text": "Would be great if it had a summary up front.",
+   "kontext": "The report is long.",
+   "lang": "en",
+   "label": "keine",
+   "kategorie": "wunsch"
+  },
+  {
+   "text": "Would be nice if it worked the first time.",
+   "kontext": "We test tomorrow.",
+   "lang": "en",
+   "label": "keine",
+   "kategorie": "wunsch"
+  },
+  {
+   "text": "Wäre es möglich, dass die bis Montag läuft",
+   "kontext": "Die Anlage steht noch.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "wunsch-gegenstueck"
+  },
+  {
+   "text": "Wäre das für dich in Ordnung, wenn wir früher anfangen",
+   "kontext": "Wir testen morgen.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "wunsch-gegenstueck"
+  },
+  {
+   "text": "Wäre super, wenn du mir die Kurzfassung schicken könntest",
+   "kontext": "Der Bericht ist lang.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "wunsch-gegenstueck"
+  },
+  {
+   "text": "Wäre der große Raum am Dienstag frei",
+   "kontext": "Die Räume sind knapp.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "wunsch-gegenstueck"
+  },
+  {
+   "text": "Would it be okay if we started earlier",
+   "kontext": "We test tomorrow.",
+   "lang": "en",
+   "label": "frage",
+   "kategorie": "wunsch-gegenstueck"
+  },
+  {
+   "text": "Would be great if you could send me the short version",
+   "kontext": "The report is long.",
+   "lang": "en",
+   "label": "frage",
+   "kategorie": "wunsch-gegenstueck"
+  },
+  {
+   "text": "Sollte es regnen, verschieben wir auf Donnerstag.",
+   "kontext": "Das Wetter ist unsicher.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "bedingung"
+  },
+  {
+   "text": "Kommt die Ware nicht, nehmen wir den alten Bestand.",
+   "kontext": "Der Lieferant ist knapp dran.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "bedingung"
+  },
+  {
+   "text": "Hätten wir den früher getauscht, wäre das nicht passiert.",
+   "kontext": "Der Server ist alt.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "bedingung"
+  },
+  {
+   "text": "Should they cancel, we go with the second one.",
+   "kontext": "The vendor is tight.",
+   "lang": "en",
+   "label": "keine",
+   "kategorie": "bedingung"
+  },
+  {
+   "text": "Had we replaced it, this would not have happened.",
+   "kontext": "The server is old.",
+   "lang": "en",
+   "label": "keine",
+   "kategorie": "bedingung"
+  },
+  {
+   "text": "Sollte es regnen, was machen wir dann",
+   "kontext": "Das Wetter ist unsicher.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "bedingung-gegenstueck"
+  },
+  {
+   "text": "Sollen wir den alten Bestand nehmen",
+   "kontext": "Der Lieferant ist knapp dran.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "bedingung-gegenstueck"
+  },
+  {
+   "text": "Hätten wir den nicht längst tauschen müssen",
+   "kontext": "Der Server ist alt.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "bedingung-gegenstueck"
+  },
+  {
+   "text": "Should we go with the second one",
+   "kontext": "The vendor is tight.",
+   "lang": "en",
+   "label": "frage",
+   "kategorie": "bedingung-gegenstueck"
+  },
+  {
+   "text": "Should they cancel, what is the fallback",
+   "kontext": "The server is old.",
+   "lang": "en",
+   "label": "frage",
+   "kategorie": "bedingung-gegenstueck"
+  },
+  {
+   "text": "Sollen wir das auf nächste Woche schieben?",
+   "kontext": "Die Zeit läuft uns davon.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "vorschlag"
+  },
+  {
+   "text": "Should we take this offline?",
+   "kontext": "We are running out of time.",
+   "lang": "en",
+   "label": "frage",
+   "kategorie": "vorschlag"
+  },
+  {
+   "text": "Wollen wir dafür einen eigenen Termin machen?",
+   "kontext": "Das Thema ist größer.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "vorschlag"
+  },
+  {
+   "text": "Ich zeige dir nachher, was wir vorbereitet haben.",
+   "kontext": "Du wolltest die Unterlagen.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "relativ-was"
+  },
+  {
+   "text": "Das ist ja genau das, was ich vorgeschlagen hatte.",
+   "kontext": "Die Lösung steht im Wiki.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "relativ-was"
+  },
+  {
+   "text": "Ich schreibe euch heute Abend, was wir beschlossen haben.",
+   "kontext": "Der Termin war lang.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "relativ-was"
+  },
+  {
+   "text": "I'll show you later what we prepared.",
+   "kontext": "You asked for the documents.",
+   "lang": "en",
+   "label": "keine",
+   "kategorie": "relativ-was"
+  },
+  {
+   "text": "That's exactly what I suggested last week.",
+   "kontext": "The fix is in the wiki.",
+   "lang": "en",
+   "label": "keine",
+   "kategorie": "relativ-was"
+  },
+  {
+   "text": "Kannst du mir zeigen, was ihr vorbereitet habt",
+   "kontext": "Du wolltest die Unterlagen.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "relativ-was-gegenstueck"
+  },
+  {
+   "text": "Ist das genau das, was du vorgeschlagen hattest",
+   "kontext": "Die Lösung steht im Wiki.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "relativ-was-gegenstueck"
+  },
+  {
+   "text": "Mich würde interessieren, was ihr beschlossen habt",
+   "kontext": "Der Termin war lang.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "relativ-was-gegenstueck"
+  },
+  {
+   "text": "Can you show me what you prepared",
+   "kontext": "You asked for the documents.",
+   "lang": "en",
+   "label": "frage",
+   "kategorie": "relativ-was-gegenstueck"
+  },
+  {
+   "text": "Ich wüsste gern, was der gesagt hat",
+   "kontext": "Ihr wart beim Kunden.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "relativ-was-gegenstueck"
+  },
+  {
+   "text": "Wie viele von den",
+   "kontext": "Da kommen einige Leute dazu.",
+   "lang": "de",
+   "label": "unvollstaendig",
+   "kategorie": "fragment"
+  },
+  {
+   "text": "Können wir vielleicht",
+   "kontext": "Wir müssen das planen.",
+   "lang": "de",
+   "label": "unvollstaendig",
+   "kategorie": "fragment"
+  },
+  {
+   "text": "Könntet ihr eventuell",
+   "kontext": "Das Budget ist offen.",
+   "lang": "de",
+   "label": "unvollstaendig",
+   "kategorie": "fragment"
+  },
+  {
+   "text": "Can we perhaps",
+   "kontext": "We have to plan this.",
+   "lang": "en",
+   "label": "unvollstaendig",
+   "kategorie": "fragment"
+  },
+  {
+   "text": "Should we maybe",
+   "kontext": "The budget is open.",
+   "lang": "en",
+   "label": "unvollstaendig",
+   "kategorie": "fragment"
+  },
+  {
+   "text": "Und wenn wir dann noch die",
+   "kontext": "Das Budget ist offen.",
+   "lang": "de",
+   "label": "unvollstaendig",
+   "kategorie": "fragment"
+  },
+  {
+   "text": "Klar, schicke ich dir gleich rüber.",
+   "kontext": "Schickst du mir die Liste?",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "zusage"
+  },
+  {
+   "text": "Kann ich machen, kein Problem.",
+   "kontext": "Kannst du das übernehmen?",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "zusage"
+  },
+  {
+   "text": "Sure, I can do that tomorrow.",
+   "kontext": "Can you take that?",
+   "lang": "en",
+   "label": "keine",
+   "kategorie": "zusage"
+  },
+  {
+   "text": "Der zweite ist in Augsburg und deutlich kleiner.",
+   "kontext": "Wir haben zwei Standorte.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "aussage"
+  },
+  {
+   "text": "Da waren ungefähr zwanzig Leute dabei.",
+   "kontext": "Die Schulung war gestern.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "aussage"
+  },
+  {
+   "text": "Ich weiß noch nicht, wann genau das ausgerollt wird.",
+   "kontext": "Das Update kommt.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "aussage"
+  },
+  {
+   "text": "I don't know yet when the second one opens.",
+   "kontext": "We have two sites.",
+   "lang": "en",
+   "label": "keine",
+   "kategorie": "aussage"
+  },
+  {
+   "text": "We had about twenty people in the room.",
+   "kontext": "The training was yesterday.",
+   "lang": "en",
+   "label": "keine",
+   "kategorie": "aussage"
+  },
+  {
+   "text": "Ja, genau so.",
+   "kontext": "Das machen wir so.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "rueckkanal"
+  },
+  {
+   "text": "Yeah, makes sense.",
+   "kontext": "We will do it that way.",
+   "lang": "en",
+   "label": "keine",
+   "kategorie": "rueckkanal"
+  },
+  {
+   "text": "Wo sitzt denn der zweite",
+   "kontext": "Wir haben zwei Standorte.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "direkt"
+  },
+  {
+   "text": "Wie viele Leute waren da dabei?",
+   "kontext": "Die Schulung war gestern.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "direkt"
+  },
+  {
+   "text": "Bis wann müssen wir dafür bereit sein",
+   "kontext": "Das Update kommt.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "direkt"
+  },
+  {
+   "text": "Was spricht gegen einen Wechsel?",
+   "kontext": "Wir nutzen das alte System.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "direkt"
+  },
+  {
+   "text": "Verlängert der sich automatisch",
+   "kontext": "Der Vertrag läuft aus.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "direkt"
+  },
+  {
+   "text": "Gab es dabei Probleme",
+   "kontext": "Wir haben das ausgerollt.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "direkt"
+  },
+  {
+   "text": "Where is the second one located",
+   "kontext": "We have two sites.",
+   "lang": "en",
+   "label": "frage",
+   "kategorie": "direkt"
+  },
+  {
+   "text": "Does it renew automatically?",
+   "kontext": "The contract ends soon.",
+   "lang": "en",
+   "label": "frage",
+   "kategorie": "direkt"
+  },
+  {
+   "text": "Any issues so far",
+   "kontext": "We rolled it out.",
+   "lang": "en",
+   "label": "frage",
+   "kategorie": "direkt"
+  },
+  {
+   "text": "Who is responsible for the testing",
+   "kontext": "The update is coming.",
+   "lang": "en",
+   "label": "frage",
+   "kategorie": "direkt"
+  },
+  {
+   "text": "Ihr habt den schon gekündigt, oder",
+   "kontext": "Der Vertrag läuft aus.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "anhaengsel"
+  },
+  {
+   "text": "That includes the second site, right",
+   "kontext": "We rolled it out.",
+   "lang": "en",
+   "label": "frage",
+   "kategorie": "anhaengsel"
+  },
+  {
+   "text": "Und danach",
+   "kontext": "Wir stellen im Mai um.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "nachfrage"
+  },
+  {
+   "text": "Wie genau",
+   "kontext": "Wir stellen im Mai um.",
+   "lang": "de",
+   "label": "frage",
+   "kategorie": "nachfrage"
+  },
+  {
+   "text": "Warum ändern wir das? Weil der Kunde es will.",
+   "kontext": "Das wurde wieder geändert.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "sofort-negativ"
+  },
+  {
+   "text": "Wer macht so was schon gern?",
+   "kontext": "Keiner hat die Liste gepflegt.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "sofort-negativ"
+  },
+  {
+   "text": "Er meinte nur: Wann seid ihr endlich fertig?",
+   "kontext": "Der Chef war da.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "sofort-negativ"
+  },
+  {
+   "text": "Ist das denn zu fassen?",
+   "kontext": "Die Software ist abgestürzt.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "sofort-negativ"
+  },
+  {
+   "text": "Was will man da machen?",
+   "kontext": "Wir haben verloren.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "sofort-negativ"
+  },
+  {
+   "text": "Wen interessiert das heute noch?",
+   "kontext": "Das Thema ist durch.",
+   "lang": "de",
+   "label": "keine",
+   "kategorie": "sofort-negativ"
+  },
+  {
+   "text": "Can you believe it?",
+   "kontext": "The software crashed again.",
+   "lang": "en",
+   "label": "keine",
+   "kategorie": "sofort-negativ"
+  },
+  {
+   "text": "Who has time for that anyway?",
+   "kontext": "Nobody updated the list.",
+   "lang": "en",
+   "label": "keine",
+   "kategorie": "sofort-negativ"
+  },
+  {
+   "text": "He just said: when will you be done?",
+   "kontext": "The boss was here.",
+   "lang": "en",
+   "label": "keine",
+   "kategorie": "sofort-negativ"
+  },
+  {
+   "text": "What can you do?",
+   "kontext": "We lost the bid.",
+   "lang": "en",
+   "label": "keine",
+   "kategorie": "sofort-negativ"
+  }
+ ]
+}

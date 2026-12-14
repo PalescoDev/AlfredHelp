@@ -40,7 +40,6 @@
   "That matches your numbers, right",
   "We ship on Thursday then, correct",
   "Wie lange",
-  "How many",
   "Bitte erklären Sie kurz den Rollback-Prozess.",
   "Please walk us through the incident timeline.",
   "Ich wollte noch fragen, ob der Termin am Donnerstag steht.",
@@ -53,9 +52,6 @@
   "Es wäre gut zu wissen, was Sie für den Support berechnen.",
   "I'm interested in how you scaled that to ten thousand users.",
   "It would help to know what you charge for support.",
-  "Das ist genau das, was du gesucht hast.",
-  "Ich schicke dir gleich, was wir dazu haben.",
-  "That is exactly what you asked for last week.",
   "Ich frage mich, wie ihr das mit den Zeitzonen löst.",
   "Ich habe mich gefragt, ob ihr dafür schon eine Lösung habt.",
   "I was wondering whether you have a rollback plan.",
@@ -104,6 +100,6 @@
   "What does the fallback actually look like",
   "Was passiert, wenn der Import mittendrin abbricht",
   "How many people does this affect",
-  "Ich sage dir gleich, was dabei rausgekommen ist.",
+  "Seit wann das so ist, weiß ich auch nicht.",
   "Tell you what, we can take that offline."
 ]

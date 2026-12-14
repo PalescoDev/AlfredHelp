@@ -46,8 +46,7 @@ struct QuestionDataset {
 /// Kopien genau die Art von Doppelung wären, bei der später eine gepflegt wird
 /// und die anderen nicht.
 enum QuestionTier: String {
-    /// Wird ohne Rückfrage beim Modell beantwortet; der Klassifikator ist nur
-    /// noch Veto (`verifyInBackground`).
+    /// Wird ohne Rückfrage beim Modell beantwortet.
     case sofort
     /// Wartet auf die Modellstufe – rund 300 ms Median.
     case pruefen
@@ -177,17 +176,9 @@ struct HeuristicBenchmarkTests {
     /// hält den Rest nur noch auf dem engen Halt (`sentenceEndGapSeconds`,
     /// Zeitachse zwingend) fest.
     ///
-    /// Die Heuristik zieht diese Grenze noch nicht: `endsIncomplete` prüft das
-    /// letzte Wort gegen `continuationEndings`, und dort fehlen die zählenden
-    /// Determinative („viele“, „viel“, „many“, „much“) – deshalb erreicht
-    /// `How many` die Prüfstufe. Dort entscheidet das Modell, und im
-    /// Vollpfad-Benchmark entscheidet es richtig; der Fall ist also keine
-    /// falsche Antwort, sondern ein unnötiger Modellaufruf. Die Behebung
-    /// gehört in `TextUtilities.continuationEndings`. Eine Lücke derselben Art
-    /// – offene Klassen, die dort nicht geführt werden – lässt im
-    /// Haltedatensatz `Wie viele` und `Could we maybe` auf die Prüfstufe; dort
-    /// wird das bisher nur protokolliert.
-    static let bekannteFragmenteAufPruefstufe: [String] = ["How many"]
+    /// `TextUtilities.structuralVerdict` zieht diese Grenze seit den
+    /// Satzbau-Regeln selbst; die Liste ist deshalb leer.
+    static let bekannteFragmenteAufPruefstufe: [String] = []
 
     @Test("Fragment-Erkennung fürs längere Warten im Assembler")
     func fragmentDetection() throws {
@@ -461,7 +452,7 @@ struct HoldoutBenchmarkTests {
 ///
 /// Measures precision, recall, false positives/negatives and the decision
 /// latency after end of sentence, then writes `Benchmarks/frage_report.txt`.
-@Suite("Frageerkennung – VollerPfad")
+@Suite("Frageerkennung – VollerPfad", .serialized)
 struct FullPathBenchmarkTests {
 
     /// Fehlalarme des **Prompts**, die hier namentlich geduldet werden, weil
@@ -537,11 +528,44 @@ struct FullPathBenchmarkTests {
         )
     }
 
+    /// Frisch geschriebene Sätze, an denen nichts abgestimmt wurde. Hier gibt
+    /// es deshalb keine Zusicherung, nur den Bericht: ein Satz, dessen Fehler
+    /// man wegräumt, bis der Test grün ist, misst danach nichts mehr.
+    @Test("Precision und Recall auf den frischen Testsätzen", arguments: ["blind", "blind2"])
+    func fullPathBlind(_ satz: String) async throws {
+        try await measure(
+            examples: QuestionDataset.load("frageerkennung-\(satz).json"),
+            name: "Frischer Testsatz \(satz)",
+            reportFile: "Benchmarks/frage_report_\(satz).txt",
+            knownFalsePositives: [],
+            nurBericht: true
+        )
+    }
+
+    /// Sätze aus eigenen Gesprächen, von `Benchmarks/eigene_gespraeche.py`
+    /// beschriftet. Datei und Bericht liegen außerhalb des Repos, weil sie
+    /// wörtliche Aussagen echter Personen enthalten.
+    @Test("Precision und Recall auf eigenen Gesprächen")
+    func fullPathPrivate() async throws {
+        guard ProcessInfo.processInfo.environment["ALFREDHELP_EIGENER_SATZ"] == "1" else { return }
+        let ordner = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".alfredhelp-testdaten", isDirectory: true)
+        let datei = ordner.appendingPathComponent("eigene-gespraeche.json")
+        try await measure(
+            examples: JSONDecoder().decode(QuestionDataset.File.self, from: Data(contentsOf: datei)).beispiele,
+            name: "Eigene Gespräche",
+            reportFile: ordner.appendingPathComponent("bericht.txt").path,
+            knownFalsePositives: [],
+            nurBericht: true
+        )
+    }
+
     private func measure(
         examples examplesProvider: @autoclosure () throws -> [QuestionDataset.Example],
         name: String,
         reportFile: String,
-        knownFalsePositives: Set<String>
+        knownFalsePositives: Set<String>,
+        nurBericht: Bool = false
     ) async throws {
         guard ProcessInfo.processInfo.environment["ALFREDHELP_LLM_BENCH"] == "1" else {
             return   // opt-in only
@@ -567,6 +591,10 @@ struct FullPathBenchmarkTests {
         var falsePositiveRaw: Set<String> = []
         var falseNegativeTexts: [String] = []
         var latencies: [Double] = []          // ms bis zur Entscheidung
+        // Nur die Aufrufe, die wirklich beim Modell landeten. Der Median über
+        // alle Fragen hängt davon ab, wie viele die Heuristik mit 0 ms
+        // abfängt, und sagt deshalb nichts über die Dauer eines Aufrufs.
+        var modelLatencies: [Double] = []
         var immediateCount = 0, modelCount = 0
 
         for example in examples {
@@ -616,6 +644,7 @@ struct FullPathBenchmarkTests {
                 latency = 0
             }
 
+            if decidedBy == "modell" { modelLatencies.append(latency) }
             if goldIsQuestion && predictedQuestion { truePositives += 1; latencies.append(latency) }
             if !goldIsQuestion && predictedQuestion {
                 falsePositives += 1
@@ -650,6 +679,9 @@ struct FullPathBenchmarkTests {
         let median = sorted.isEmpty ? 0 : sorted[sorted.count / 2]
         let p90 = sorted.isEmpty ? 0 : sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.9))]
 
+        let modelSorted = modelLatencies.sorted()
+        let modelMedian = modelSorted.isEmpty ? 0 : modelSorted[modelSorted.count / 2]
+
         var report = """
         Frageerkennung – voller Pfad (Heuristik + \(model)) – \(name)
         Beispiele        : \(examples.count)
@@ -663,6 +695,7 @@ struct FullPathBenchmarkTests {
         False Negatives  : \(falseNegatives)
         Latenz Median    : \(String(format: "%.0f", median)) ms
         Latenz p90       : \(String(format: "%.0f", p90)) ms
+        Je Modellaufruf  : \(String(format: "%.0f", modelMedian)) ms (Median)
         """
         if !falsePositiveTexts.isEmpty {
             report += "\n\nFP:\n" + falsePositiveTexts.map { "  · \($0)" }.joined(separator: "\n")
@@ -672,7 +705,7 @@ struct FullPathBenchmarkTests {
         }
         print(report)
 
-        let reportURL = URL(fileURLWithPath: #filePath)
+        let reportURL = reportFile.hasPrefix("/") ? URL(fileURLWithPath: reportFile) : URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
@@ -682,6 +715,7 @@ struct FullPathBenchmarkTests {
         if !ungenutzteEintraege.isEmpty {
             print("Duldungsliste kürzbar – fiel nicht mehr auf: \(ungenutzteEintraege.sorted())")
         }
+        if nurBericht { return }
         #expect(newFalsePositives.isEmpty,
                 Comment(rawValue: "Neuer Fehlalarm im vollen Pfad (\(name)): "
                         + "\(newFalsePositives.sorted())"))

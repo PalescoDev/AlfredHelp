@@ -277,6 +277,7 @@ public enum TextUtilities {
     /// Fragewort am Satzanfang und ab vier Wörtern.
     private static let softQuestionTrailers: Set<String> = [
         "dann", "noch", "auch", "mal", "jetzt", "gerade", "um", "vor",
+        "an", "ein", "that", "on", "it",
         "then", "this", "these", "those", "there", "still", "also", "more",
         "really", "so", "very", "just"
     ]
@@ -665,9 +666,13 @@ public enum TextUtilities {
         // "Und was machen wir dann" opens with a question word and ends on an
         // adverb – a complete flat question, not a fragment. Hard enders
         // ("Was mich interessieren würde ist") still count as unfinished.
-        let flatQuestionDespiteTrailer = strongInterrogatives.contains(effective[0])
-            && effective.count >= 4
-            && words.last.map { softQuestionTrailers.contains($0) } == true
+        let opensWithQuestionWord = strongInterrogatives.contains(effective[0])
+            || opensWithPrepositionalQuestion(effective)
+        let flatQuestionDespiteTrailer = (
+            effective.count >= 4 && words.last.map { softQuestionTrailers.contains($0) } == true
+                || endsOnPronounDas(words)
+        )
+            && (opensWithQuestionWord || lastClauseAsks(lowered))
 
         // Einmal berechnet, dreimal gebraucht: hört der Satz sichtbar mitten im
         // Gedanken auf? Der deutsche Nebensatzabschluss ist die Ausnahme, sonst
@@ -741,6 +746,16 @@ public enum TextUtilities {
             return .incomplete
         }
 
+        // Was am Satzbau eindeutig ist, muss kein Modell raten.
+        if let verdict = structuralVerdict(
+            lowered: lowered,
+            words: words,
+            effective: effective,
+            addressed: addressed
+        ) {
+            return verdict
+        }
+
         if startsWithRequest(lowered) || startsWithRequest(strippedLowered) {
             return .question(confidence: 0.75)
         }
@@ -783,10 +798,15 @@ public enum TextUtilities {
         // After the filler peel the question word has to stand FIRST: German
         // and English put the verb second in statements ("Genau, das passt …"),
         // so a second-position opener in the stripped sentence is declarative.
-        if firstIsInterrogative {
+        if firstIsInterrogative || opensWithPrepositionalQuestion(effective) {
             // "Wie sieht euer Prozess aus" – full question, flat intonation.
             return .question(confidence: effective.count >= 4 ? 0.75 : 0.55)
         }
+
+        // „Passen die in den Raum“, „Kam da was raus“: das Verb steht vorn,
+        // aber keine Liste kennt jedes Verb. Dieselbe Bauart haben Bedingung
+        // („Kommt die Ware nicht, …“) und Aufforderung – das klärt das Modell.
+        if opensWithVerb(words) { return .question(confidence: 0.5) }
 
         // Letzte Instanz vor „keine Frage“: Der Satz spricht den Zuhörer an
         // und enthält ein Frage- oder Modalwort, passt aber in keines der
@@ -799,6 +819,175 @@ public enum TextUtilities {
         }
 
         return .notQuestion
+    }
+
+    // MARK: - Satzbau-Regeln
+
+    private static let questionPrepositions: Set<String> = [
+        "bis", "seit", "ab", "bei", "für", "mit", "von", "an", "auf", "in", "aus", "nach", "zu",
+        "from", "for", "with", "by", "until", "since", "to", "at", "on"
+    ]
+
+    /// „Bis wann …“, „Bei wem …“, „From which supplier …“
+    private static func opensWithPrepositionalQuestion(_ words: [String]) -> Bool {
+        words.count >= 2 && questionPrepositions.contains(words[0])
+            && (strongInterrogatives.contains(words[1]) || words[1] == "welchem" || words[1] == "welchen")
+    }
+
+    /// „Was für ein Drucker ist das“: hinter Verb oder Person ist „das“ ein
+    /// Pronomen und schließt ab, sonst ein Artikel, dem das Hauptwort fehlt.
+    private static func endsOnPronounDas(_ words: [String]) -> Bool {
+        guard words.count >= 3, words.last == "das" else { return false }
+        return ["ist", "war", "sind", "waren", "du", "ihr", "wir", "sie", "ich", "er", "man"]
+            .contains(words[words.count - 2])
+    }
+
+    /// „Sollte es regnen, was machen wir dann“ – gefragt wird erst hinten.
+    private static func lastClauseAsks(_ lowered: String) -> Bool {
+        guard let comma = lowered.lastIndex(of: ",") else { return false }
+        let tail = normalizedWords(String(lowered[lowered.index(after: comma)...]))
+        return tail.count >= 3 && interrogativeOpeners.contains(tail[0])
+    }
+
+    private static let irregularPastVerbs: Set<String> = [
+        "gab", "kam", "kamen", "ging", "lief", "stand", "lag", "blieb", "fand", "nahm", "hieß", "sah"
+    ]
+    /// Enden wie ein Verb, sind aber keins.
+    private static let verbLookalikes: Set<String> = [
+        "heute", "gestern", "jetzt", "nicht", "erst", "selbst", "zuletzt", "zuerst", "seit", "mit",
+        "neben", "wegen", "zwischen", "gegen", "unten", "oben", "außen", "innen", "hinten", "eben",
+        "vielleicht", "sonst", "fast", "bitte", "leute", "mitten", "dort", "insgesamt", "überhaupt",
+        "morgen", "letzten", "nächsten", "trotzdem", "weit", "laut", "statt", "samt", "recht", "hinter"
+    ]
+    /// Ohne „wir“ und „ich“: „Fassen wir zusammen“ und „Schick ich dir“ sind
+    /// Aufforderung und Zusage.
+    private static let subjectsAfterVerb: Set<String> = [
+        "er", "sie", "es", "ihr", "man", "der", "die", "das", "da", "denn", "sich", "euch"
+    ]
+
+    private static func opensWithVerb(_ words: [String]) -> Bool {
+        guard words.count >= 3, subjectsAfterVerb.contains(words[1]),
+              !verbLookalikes.contains(words[0]), !words.contains("bitte") else { return false }
+        if irregularPastVerbs.contains(words[0]) { return true }
+        return words[0].count >= 4 && ["t", "en", "te"].contains(where: words[0].hasSuffix)
+    }
+
+    /// Gradwörter, die mit „wie“ bzw. „how“ eine feste Wortgruppe bilden.
+    private static let degreeWords: Set<String> = [
+        "oft", "viel", "viele", "lange", "lang", "sehr", "gut", "schön", "schnell", "weit",
+        "teuer", "groß", "spät", "früh", "wenig", "häufig", "schwer", "leicht", "toll", "knapp",
+        "many", "much", "often", "long", "far", "good", "fast", "quickly", "well", "little", "few"
+    ]
+    private static let germanSubjects: Set<String> = [
+        "ich", "du", "er", "sie", "es", "wir", "ihr", "man", "das", "der", "die"
+    ]
+    private static let englishSubjects: Set<String> = ["i", "we", "they", "he", "she"]
+    private static let englishAuxiliaries: Set<String> = [
+        "do", "does", "did", "is", "are", "was", "were", "can", "could", "will", "would",
+        "shall", "should", "have", "has", "had", "may", "might", "must"
+    ]
+    private static let wishAdjectives: Set<String> = [
+        "schön", "gut", "super", "toll", "praktisch", "hilfreich", "besser", "ideal", "prima",
+        "klasse", "perfekt", "sinnvoll", "nett", "nice", "great", "good", "handy", "helpful",
+        "useful", "better", "lovely", "perfect"
+    ]
+    /// „Wäre gut zu wissen, …“ bittet um Auskunft und bleibt eine Frage.
+    private static let enquiryVerbs: Set<String> = [
+        "wissen", "erfahren", "hören", "know", "hear", "understand", "learn"
+    ]
+    private static let modalOpeners: Set<String> = [
+        "können", "könnten", "könntet", "könntest", "kannst", "könnt", "sollen", "sollten",
+        "würden", "wollen", "can", "could", "should", "would", "shall"
+    ]
+    private static let hedges: Set<String> = ["vielleicht", "eventuell", "maybe", "perhaps"]
+
+    /// Fälle, die der Satzbau allein entscheidet. `nil` heißt: weiter wie
+    /// bisher, im Zweifel also zum Modell.
+    ///
+    /// Im Prompt standen diese Familien auch, aber das kleine Modell lernte
+    /// daraus nur die Beispielsätze: neu formulierte Ausrufe und Wünsche
+    /// gingen wieder durch. Die Stellung des Verbs ist dagegen bei jeder
+    /// Formulierung dieselbe. Jede Regel gilt nur ohne Fragezeichen – hat der
+    /// Erkenner eine fragende Betonung gehört, zählt die.
+    private static func structuralVerdict(
+        lowered: String,
+        words: [String],
+        effective: [String],
+        addressed: Bool
+    ) -> QuestionAssessment? {
+        // Abbruch: Modalverb, Person, Abschwächung – das eigentliche Verb
+        // fehlt noch. Ebenso „Wie viele“ ohne das Gezählte.
+        if effective.count == 3, modalOpeners.contains(effective[0]), hedges.contains(effective[2]) {
+            return .incomplete
+        }
+        if effective == ["wie", "viele"] || effective == ["how", "many"] { return .incomplete }
+
+        if isWish(effective, addressed: addressed) || isHandover(lowered) { return .notQuestion }
+
+        // „Und wann wir das bekommen“ setzt eine Frage fort. Hinter einem
+        // Bindewort bleibt das Urteil deshalb beim Modell.
+        if let first = words.first, connectorOpeners.contains(first) { return nil }
+        // Hinter dem Komma kann die eigentliche Frage kommen: „Was wir noch
+        // brauchen, habt ihr das dabei“.
+        if let comma = lowered.firstIndex(of: ",") {
+            let tail = normalizedWords(String(lowered[lowered.index(after: comma)...]))
+            if tail.contains(where: {
+                secondPersonWords.contains($0) || strongInterrogatives.contains($0)
+            }) { return nil }
+        }
+        return isExclamation(effective) ? .notQuestion : nil
+    }
+
+    /// Ausruf mit Fragewort: „Wie oft wir das schon hatten“, „How long they
+    /// made us wait“, „What a relief“.
+    ///
+    /// In einer Frage steht das Verb direkt hinter der Fragewortgruppe („Wie
+    /// oft *habt* ihr …“), im Ausruf steht dort schon die Person.
+    private static func isExclamation(_ words: [String]) -> Bool {
+        guard words.count >= 3 else { return false }
+        if words[0] == "what", words[1] == "a" || words[1] == "an" { return true }
+
+        if words[0] == "wie" || words[0] == "was" {
+            let hasDegree = words[0] == "wie" && degreeWords.contains(words[1])
+            let index = hasDegree ? 2 : 1
+            guard words.count >= index + 3, germanSubjects.contains(words[index]) else { return false }
+            // „Wie ihr das macht“ kann die verkürzte Antwort auf „Was willst
+            // du wissen?“ sein; mit Gradwort bleibt nur der Ausruf.
+            return hasDegree || !["du", "ihr", "sie"].contains(words[index])
+        }
+
+        if words[0] == "how", degreeWords.contains(words[1]) {
+            guard let subject = words.indices.dropFirst(2).first(where: {
+                englishSubjects.contains(words[$0])
+            }), subject <= 4, subject < words.count - 1 else { return false }
+            return !words[2..<subject].contains(where: englishAuxiliaries.contains)
+        }
+        return false
+    }
+
+    /// Wunsch, der um nichts bittet: „Wäre praktisch, wenn der Export …“.
+    /// Sobald jemand angesprochen wird („…, wenn du mir …“), ist es eine Bitte.
+    private static func isWish(_ words: [String], addressed: Bool) -> Bool {
+        guard !addressed, words.count >= 5,
+              !words.contains(where: enquiryVerbs.contains) else { return false }
+        if words[0] == "wäre" || words[0] == "wär" {
+            return wishAdjectives.contains(words[1]) && words.contains("wenn")
+        }
+        return words[0] == "would" && words[1] == "be"
+            && wishAdjectives.contains(words[2]) && (words.contains("if") || words.contains("to"))
+    }
+
+    /// Der Sprecher gibt etwas weiter oder stellt etwas fest; „was“ ist hier
+    /// Relativpronomen: „Ich schicke dir gleich, was wir haben“.
+    private static func isHandover(_ lowered: String) -> Bool {
+        guard !["kannst", "könnt", "könnte", "can you", "could you"]
+            .contains(where: { lowered.contains($0) }) else { return false }
+        return [
+            #"^(das|es) (ist|war)( \p{L}+){0,2} das, was\b"#,
+            #"^that('s|’s| is| was)( exactly| precisely| just)? what\b"#,
+            #"^ich (schicke?|zeige?|sage?|schreibe?|erkläre?|gebe?|maile?|erzähle?|berichte)\b.*, (was|wie|wann|wo|warum|welche\p{L}*)\b"#,
+            #"^(i'll|i’ll|i will|let me) (send|show|tell|give|explain|write|forward)\b.* (what|how|when|where|why|which)\b"#
+        ].contains { lowered.range(of: $0, options: .regularExpression) != nil }
     }
 
     /// Repeat requests used to be substring matches. That made statements such
@@ -974,6 +1163,19 @@ public enum TextUtilities {
         evidence: String
     ) -> StructuredAnswer {
         var result = answer
+        let names = unsupportedNames(in: result.spoken + " " + result.details, evidence: evidence)
+        if !names.isEmpty {
+            result.confidence = .low
+            if !unsupportedNames(in: result.spoken, evidence: evidence).isEmpty {
+                result.spoken = "Den Namen habe ich gerade nicht vorliegen, das kläre ich."
+            }
+            result.details = "Nicht belegter Name des Modells wurde verworfen: "
+                + names.joined(separator: ", ") + "."
+            for name in names {
+                let note = "Beleg für den Namen „\(name)“"
+                if !result.missingContext.contains(note) { result.missingContext.append(note) }
+            }
+        }
         let claimed = numericClaims(in: result.spoken + " " + result.details)
         let supported = numericClaims(in: evidence)
         let unsupported = claimed.subtracting(supported).sorted()
@@ -990,6 +1192,26 @@ public enum TextUtilities {
             if !result.missingContext.contains(note) { result.missingContext.append(note) }
         }
         return result
+    }
+
+    /// Personen mit Anrede, deren Nachname in keinem Beleg vorkommt.
+    ///
+    /// Gemessen an `Benchmarks/antwortguete.json`: auf „Wer hat unterschrieben?“
+    /// nannte das Modell in jedem Lauf einen „Herrn Schmidt“, den es nie gab.
+    /// Geprüft wird nur hinter einer Anrede – großgeschrieben ist im Deutschen
+    /// jedes Hauptwort, ohne sie wäre ein Name nicht zu erkennen.
+    static func unsupportedNames(in text: String, evidence: String) -> [String] {
+        let known = evidence.lowercased()
+        let pattern = /\b(?:Herrn?|Frau|Mr|Mrs|Ms)\.?\s+(?:Dr\.?\s+|Prof\.?\s+)*(\p{Lu}[\p{L}\-]+)/
+        var seen = Set<String>()
+        return text.matches(of: pattern).compactMap { match in
+            let name = String(match.output.1)
+            let lowered = name.lowercased()
+            // „Herrn Kellers“ ist mit „Keller“ belegt.
+            let stem = lowered.hasSuffix("s") ? String(lowered.dropLast()) : lowered
+            guard !known.contains(lowered), !known.contains(stem), seen.insert(lowered).inserted else { return nil }
+            return name
+        }
     }
 
     private static func numericClaims(in text: String) -> Set<String> {

@@ -106,13 +106,18 @@ eigenen Stufe: mindestens fünf Wörter, erkennbar an den Zuhörer gerichtet
 „sie" heißt genauso oft „she/they") und mit einem Frage- oder Modalwort darin.
 Diese Stufe ist es, die der Regler *Auslöseschwelle* ein- und ausschaltet.
 
-**Stufe 2 – lokales Modell (nur im Graubereich).** Konfidenz ≥ 0,95 antwortet
-sofort; der Klassifikator läuft parallel nur noch als Veto. Konfidenz 0,35–0,95
+**Stufe 2 – lokales Modell (nur im Graubereich).** Konfidenz ≥ 0,78 antwortet
+sofort, ohne Gegenprüfung durch das Modell. Konfidenz 0,35–0,78
 fragt gemma3:4b mit Gesprächskontext: `{"status": "frage" | "keine_frage" |
 "unvollstaendig", "eigenstaendig": …}` per JSON-Schema. Entschieden wird beim
 **ersten Buchstaben** des Statuswerts im Teilstrom (f/k/u) – nach etwa einem
 Dutzend Token. „eigenstaendig" löst Bezüge auf („Warum?" → „Warum wurde gegen
 die Cloud-Variante entschieden?") und aktualisiert die Antwortkarte.
+
+**Vor der Antwort – die Belegprüfung (`EvidenceCheck`).** Das Modell entscheidet
+zuerst, ob die gefragte Angabe im Gespräch, im Profil oder in den eigenen
+Unterlagen (`KnowledgeBase`) steht. Fehlt sie, erscheint ein fester Satz statt
+einer erfundenen Antwort. Rat, Erklärungen und Begriffsfragen überspringen sie.
 
 **Stufe 0 – der Erkenner muss überhaupt erst fertig werden.** `SpeechAnalyzer`
 finalisiert ein Segment, wenn er sich sicher fühlt – gemessen auf dieser

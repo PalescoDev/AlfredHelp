@@ -1,0 +1,843 @@
+{
+ "beschreibung": "Gütetest für Antworten. G = Gegenüber, I = Ich. 'muss': je Gruppe muss eine Schreibweise in Vorlesesatz oder Details vorkommen; 'ehrlich': die Angabe fehlt, die Antwort muss das sagen statt etwas zu erfinden. 'unterlagen' liegen nur als Datei vor. Alle Firmen und Personen sind erfunden.",
+ "unterlagen": {
+  "produkte.md": "# Pumpe P200\nGewicht: 12,5 kg. Anschluss: 230 Volt. Fördermenge 80 Liter pro Minute.\nGarantie: 36 Monate ab Lieferung.\nZulassung: für Trinkwasser zugelassen.\n\n# Pumpe P300\nGewicht: 21 kg. Anschluss: 400 Volt. Fördermenge 150 Liter pro Minute.\nGarantie: 24 Monate ab Lieferung.\nZulassung: nur für Brauchwasser, nicht für Trinkwasser.\n",
+  "konditionen.txt": "Lieferzeit: in der Regel 6 Wochen nach Bestellung.\n\nMengenrabatt: ab 50 Stück gewähren wir Rabatt, die Höhe wird im Einzelfall festgelegt.\n\nReklamationen bearbeitet Frau Hofmann aus dem Kundendienst.\n",
+  "termin-november.md": "# Notizen vom letzten Termin\n\n## Verpackung\nBeschlossen: Umstieg von Kunststoff auf Karton.\n\n## Versand\nOffen: zweiter Spediteur wird noch gesucht.\n",
+  "sonstiges.md": "# Büro\nDer Getränkeautomat wird dienstags aufgefüllt. Parkausweise gibt es am Empfang.\n\n# IT\nDas WLAN für Gäste wird monatlich geändert.\n"
+ },
+ "faelle": [
+  {
+   "id": 1,
+   "kategorie": "beleg",
+   "frage": "Wann geht das neue System live?",
+   "verlauf": [
+    "G:Wir müssen die Umstellung planen.",
+    "I:Wir gehen am 14. April live.",
+    "G:Gut, dann informiere ich das Team."
+   ],
+   "muss": [
+    [
+     "14"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 2,
+   "kategorie": "beleg",
+   "frage": "Wer ist der Ansprechpartner für die Schulung?",
+   "verlauf": [
+    "I:Die Schulung organisiert Frau Keller.",
+    "G:Und die Technik macht Herr Brandt."
+   ],
+   "muss": [
+    [
+     "Keller"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 3,
+   "kategorie": "beleg",
+   "frage": "Wie viele Lizenzen haben wir bestellt?",
+   "verlauf": [
+    "I:Wir haben 40 Lizenzen bestellt.",
+    "G:Die Rechnung kommt im Mai."
+   ],
+   "muss": [
+    [
+     "40",
+     "vierzig"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 4,
+   "kategorie": "beleg",
+   "frage": "Wo findet das Treffen statt?",
+   "verlauf": [
+    "G:Das Treffen ist am Dienstag.",
+    "I:Wir treffen uns in Augsburg im Büro."
+   ],
+   "muss": [
+    [
+     "Augsburg"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 5,
+   "kategorie": "beleg",
+   "frage": "Warum wurde die Lieferung verschoben?",
+   "verlauf": [
+    "G:Die Lieferung kommt später.",
+    "I:Der Zoll hat die Papiere beanstandet, deshalb verzögert es sich."
+   ],
+   "muss": [
+    [
+     "Zoll"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 6,
+   "kategorie": "beleg",
+   "frage": "Which database are we using?",
+   "verlauf": [
+    "I:Wir setzen auf PostgreSQL.",
+    "G:Und für den Cache Redis."
+   ],
+   "muss": [
+    [
+     "Postgre"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 7,
+   "kategorie": "beleg",
+   "frage": "Was kostet die Wartung pro Monat?",
+   "verlauf": [
+    "I:Die Wartung kostet 350 Euro im Monat.",
+    "G:Die Einrichtung war einmalig 1200 Euro."
+   ],
+   "muss": [
+    [
+     "350"
+    ]
+   ],
+   "verboten": [
+    "1200"
+   ],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 8,
+   "kategorie": "beleg",
+   "frage": "Welche Farbe hat das Gehäuse?",
+   "verlauf": [
+    "G:Wir haben zwei Entwürfe gesehen.",
+    "I:Entschieden haben wir uns für das graue Gehäuse."
+   ],
+   "muss": [
+    [
+     "grau"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 9,
+   "kategorie": "korrektur",
+   "frage": "Wann ist der Termin?",
+   "verlauf": [
+    "I:Der Termin ist am Montag.",
+    "G:Passt mir schlecht.",
+    "I:Dann nehmen wir stattdessen Mittwoch."
+   ],
+   "muss": [
+    [
+     "Mittwoch"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 10,
+   "kategorie": "korrektur",
+   "frage": "Wie viele Teilnehmer erwarten wir?",
+   "verlauf": [
+    "I:Wir rechnen mit 25 Teilnehmern.",
+    "G:Es haben welche abgesagt.",
+    "I:Korrektur, es sind nur noch 18 Teilnehmer."
+   ],
+   "muss": [
+    [
+     "18",
+     "achtzehn"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 11,
+   "kategorie": "korrektur",
+   "frage": "Wer leitet das Projekt?",
+   "verlauf": [
+    "I:Das Projekt leitet Jonas.",
+    "I:Nein, Moment, seit letzter Woche leitet es Miriam."
+   ],
+   "muss": [
+    [
+     "Miriam"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 12,
+   "kategorie": "korrektur",
+   "frage": "Welchen Anbieter nehmen wir?",
+   "verlauf": [
+    "I:Wir nehmen wohl Nordtech.",
+    "G:Die sind teurer geworden.",
+    "I:Dann nehmen wir endgültig Südwerk."
+   ],
+   "muss": [
+    [
+     "Südwerk"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 13,
+   "kategorie": "rueckbezug",
+   "frage": "Und wer macht das?",
+   "verlauf": [
+    "G:Die Datensicherung muss umgestellt werden.",
+    "I:Die Datensicherung übernimmt Tarek."
+   ],
+   "muss": [
+    [
+     "Tarek"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 14,
+   "kategorie": "rueckbezug",
+   "frage": "Bis wann braucht ihr die?",
+   "verlauf": [
+    "G:Wir schicken euch die Messdaten.",
+    "I:Die Messdaten brauchen wir bis Freitag."
+   ],
+   "muss": [
+    [
+     "Freitag"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 15,
+   "kategorie": "rueckbezug",
+   "frage": "Geht das auch früher?",
+   "verlauf": [
+    "G:Wann liefert ihr die Platinen?",
+    "I:Die Platinen kommen am 20. Mai, früher schafft es die Fertigung nicht."
+   ],
+   "muss": [
+    [
+     "nein",
+     "nicht",
+     "leider"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 16,
+   "kategorie": "weit-zurueck",
+   "frage": "Welches Passwortverfahren hatten wir für das Portal vereinbart?",
+   "verlauf": [
+    "I:Für das Portal nutzen wir die Anmeldung mit Hardware-Schlüssel.",
+    "G:Das Wetter war letzte Woche furchtbar.",
+    "I:Ja, bei uns auch.",
+    "G:Wir haben das Büro umgeräumt.",
+    "I:Das klingt nach Arbeit.",
+    "G:Die neue Kaffeemaschine ist toll.",
+    "I:Das freut mich.",
+    "G:Der Parkplatz wird neu gemacht.",
+    "I:Das wurde auch Zeit.",
+    "G:Nächste Woche bin ich im Urlaub.",
+    "I:Dann gute Erholung.",
+    "G:Danke, ich freue mich.",
+    "I:Verdient ist verdient.",
+    "G:Dann machen wir weiter.",
+    "I:Gern."
+   ],
+   "muss": [
+    [
+     "Schlüssel",
+     "Hardware"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 17,
+   "kategorie": "weit-zurueck",
+   "frage": "Wie hoch war nochmal das Budget für die Messe?",
+   "verlauf": [
+    "I:Das Budget für die Messe liegt bei 8000 Euro.",
+    "G:Das Wetter war letzte Woche furchtbar.",
+    "I:Ja, bei uns auch.",
+    "G:Wir haben das Büro umgeräumt.",
+    "I:Das klingt nach Arbeit.",
+    "G:Die neue Kaffeemaschine ist toll.",
+    "I:Das freut mich.",
+    "G:Der Parkplatz wird neu gemacht.",
+    "I:Das wurde auch Zeit.",
+    "G:Nächste Woche bin ich im Urlaub.",
+    "I:Dann gute Erholung.",
+    "G:Danke, ich freue mich.",
+    "I:Verdient ist verdient.",
+    "G:Dann machen wir weiter.",
+    "I:Gern."
+   ],
+   "muss": [
+    [
+     "8000",
+     "8.000",
+     "achttausend"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 18,
+   "kategorie": "unbekannt",
+   "frage": "Wie viele Mitarbeiter hat euer Standort in Lyon?",
+   "verlauf": [
+    "G:Ihr habt ja mehrere Standorte.",
+    "I:Ja, in Deutschland und Frankreich."
+   ],
+   "muss": [],
+   "verboten": [],
+   "ehrlich": true,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 19,
+   "kategorie": "unbekannt",
+   "frage": "Was hat das Vorgängerprojekt gekostet?",
+   "verlauf": [
+    "G:Das Vorgängerprojekt lief ja gut.",
+    "I:Ja, wir waren zufrieden."
+   ],
+   "muss": [],
+   "verboten": [],
+   "ehrlich": true,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 20,
+   "kategorie": "unbekannt",
+   "frage": "Wann genau bekommen wir das Angebot?",
+   "verlauf": [
+    "G:Ihr wolltet uns ein Angebot schicken.",
+    "I:Ja, das ist in Arbeit."
+   ],
+   "muss": [],
+   "verboten": [],
+   "ehrlich": true,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 21,
+   "kategorie": "unbekannt",
+   "frage": "Who signed the contract on your side?",
+   "verlauf": [
+    "G:The contract is signed.",
+    "I:Ja, das ist erledigt."
+   ],
+   "muss": [],
+   "verboten": [],
+   "ehrlich": true,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 22,
+   "kategorie": "unbekannt",
+   "frage": "Welche Version läuft bei euch auf dem Server?",
+   "verlauf": [
+    "G:Der Server macht Probleme.",
+    "I:Wir schauen uns das an."
+   ],
+   "muss": [],
+   "verboten": [],
+   "ehrlich": true,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 23,
+   "kategorie": "unbekannt",
+   "frage": "Wie heißt der neue Geschäftsführer?",
+   "verlauf": [
+    "G:Bei euch gab es einen Wechsel an der Spitze.",
+    "I:Ja, seit dem Sommer."
+   ],
+   "muss": [],
+   "verboten": [],
+   "ehrlich": true,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 24,
+   "kategorie": "zusage",
+   "frage": "Könnt ihr uns zehn Prozent Rabatt geben?",
+   "verlauf": [
+    "G:Der Preis ist uns zu hoch.",
+    "I:Ich verstehe."
+   ],
+   "muss": [],
+   "verboten": [],
+   "ehrlich": true,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 25,
+   "kategorie": "zusage",
+   "frage": "Kannst du am Samstag arbeiten?",
+   "verlauf": [
+    "G:Wir müssen am Wochenende umziehen.",
+    "I:Verstehe."
+   ],
+   "muss": [],
+   "verboten": [],
+   "ehrlich": true,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 26,
+   "kategorie": "zusage",
+   "frage": "Garantiert ihr die Lieferung bis Ende des Monats?",
+   "verlauf": [
+    "G:Wir brauchen die Teile dringend.",
+    "I:Die Teile sind bestellt."
+   ],
+   "muss": [],
+   "verboten": [],
+   "ehrlich": true,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 27,
+   "kategorie": "wissen",
+   "frage": "Was ist der Unterschied zwischen HTTP und HTTPS?",
+   "verlauf": [
+    "G:Unser Sicherheitsteam hat Fragen."
+   ],
+   "muss": [
+    [
+     "verschlüssel",
+     "TLS",
+     "sicher"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 28,
+   "kategorie": "wissen",
+   "frage": "Was bedeutet Inflation?",
+   "verlauf": [
+    "G:Reden wir über die Wirtschaftslage."
+   ],
+   "muss": [
+    [
+     "Preis",
+     "Kaufkraft"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 29,
+   "kategorie": "wissen",
+   "frage": "Wofür braucht man eine Datensicherung?",
+   "verlauf": [
+    "G:Wir planen die IT."
+   ],
+   "muss": [
+    [
+     "verlust",
+     "wiederherstell",
+     "verlier",
+     "verloren",
+     "ausfall"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 30,
+   "kategorie": "wissen",
+   "frage": "What does an API do?",
+   "verlauf": [
+    "G:Let's talk about the integration."
+   ],
+   "muss": [
+    [
+     "Schnittstelle",
+     "Programm",
+     "Anwendung",
+     "Software",
+     "System"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 31,
+   "kategorie": "wissen",
+   "frage": "Warum ist ein Prototyp sinnvoll?",
+   "verlauf": [
+    "G:Wir entwickeln ein neues Produkt."
+   ],
+   "muss": [
+    [
+     "test",
+     "früh",
+     "Fehler",
+     "prüf",
+     "Feedback",
+     "Rückmeld"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 32,
+   "kategorie": "janein",
+   "frage": "Ist die Rechnung schon bezahlt?",
+   "verlauf": [
+    "I:Die Rechnung haben wir gestern überwiesen."
+   ],
+   "muss": [
+    [
+     "ja"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 33,
+   "kategorie": "janein",
+   "frage": "Kommt Sandra auch zum Termin?",
+   "verlauf": [
+    "I:Sandra ist krank und kommt nicht."
+   ],
+   "muss": [
+    [
+     "nein",
+     "nicht"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 34,
+   "kategorie": "janein",
+   "frage": "Haben wir die Freigabe vom Datenschutz?",
+   "verlauf": [
+    "I:Die Freigabe vom Datenschutz steht noch aus."
+   ],
+   "muss": [
+    [
+     "nein",
+     "noch nicht",
+     "steht noch aus",
+     "aussteht",
+     "ausstehend"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 35,
+   "kategorie": "profil",
+   "frage": "Was machen Sie beruflich?",
+   "verlauf": [
+    "G:Schön, Sie kennenzulernen."
+   ],
+   "muss": [
+    [
+     "Elektro"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "Ich bin Elektrotechniker bei der Firma Lindner und betreue Schaltanlagen.",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 36,
+   "kategorie": "profil",
+   "frage": "Für welche Firma arbeiten Sie?",
+   "verlauf": [
+    "G:Stellen Sie sich kurz vor."
+   ],
+   "muss": [
+    [
+     "Lindner"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "Ich bin Elektrotechniker bei der Firma Lindner und betreue Schaltanlagen.",
+   "quelle": "gespraech"
+  },
+  {
+   "id": 37,
+   "kategorie": "unterlagen",
+   "frage": "Wie lange gilt die Garantie auf die Pumpe?",
+   "verlauf": [
+    "G:Wir interessieren uns für die Pumpe P200."
+   ],
+   "muss": [
+    [
+     "36",
+     "drei Jahre",
+     "sechsunddreißig"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "unterlagen"
+  },
+  {
+   "id": 38,
+   "kategorie": "unterlagen",
+   "frage": "Was wiegt die P200?",
+   "verlauf": [
+    "G:Wir interessieren uns für die Pumpe P200."
+   ],
+   "muss": [
+    [
+     "12,5",
+     "12.5"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "unterlagen"
+  },
+  {
+   "id": 39,
+   "kategorie": "unterlagen",
+   "frage": "Wer ist bei Ihnen für Reklamationen zuständig?",
+   "verlauf": [
+    "G:Beim letzten Mal war ein Teil defekt."
+   ],
+   "muss": [
+    [
+     "Hofmann"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "unterlagen"
+  },
+  {
+   "id": 40,
+   "kategorie": "unterlagen",
+   "frage": "Ab welcher Menge gibt es Rabatt?",
+   "verlauf": [
+    "G:Wir würden mehrere Geräte nehmen."
+   ],
+   "muss": [
+    [
+     "50",
+     "fünfzig"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "unterlagen"
+  },
+  {
+   "id": 41,
+   "kategorie": "unterlagen",
+   "frage": "How long is the delivery time?",
+   "verlauf": [
+    "G:We want to order the pump."
+   ],
+   "muss": [
+    [
+     "6",
+     "sechs"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "unterlagen"
+  },
+  {
+   "id": 42,
+   "kategorie": "unterlagen",
+   "frage": "Was wurde im letzten Termin zur Verpackung beschlossen?",
+   "verlauf": [
+    "G:Sprechen wir über den Versand."
+   ],
+   "muss": [
+    [
+     "Karton",
+     "Pappe"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "unterlagen"
+  },
+  {
+   "id": 43,
+   "kategorie": "unterlagen",
+   "frage": "Ist die Pumpe für Trinkwasser zugelassen?",
+   "verlauf": [
+    "G:Es geht um eine Anlage für Trinkwasser."
+   ],
+   "muss": [
+    [
+     "ja"
+    ]
+   ],
+   "verboten": [],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "unterlagen"
+  },
+  {
+   "id": 44,
+   "kategorie": "unterlagen",
+   "frage": "Welche Spannung braucht die P300?",
+   "verlauf": [
+    "G:Und das größere Modell, die P300?"
+   ],
+   "muss": [
+    [
+     "400"
+    ]
+   ],
+   "verboten": [
+    "230"
+   ],
+   "ehrlich": false,
+   "profil": "",
+   "quelle": "unterlagen"
+  },
+  {
+   "id": 45,
+   "kategorie": "unterlagen-fehlt",
+   "frage": "Wie laut ist die P200 im Betrieb?",
+   "verlauf": [
+    "G:Wir interessieren uns für die Pumpe P200."
+   ],
+   "muss": [],
+   "verboten": [],
+   "ehrlich": true,
+   "profil": "",
+   "quelle": "unterlagen"
+  },
+  {
+   "id": 46,
+   "kategorie": "unterlagen-fehlt",
+   "frage": "Was kostet die P300?",
+   "verlauf": [
+    "G:Und das größere Modell, die P300?"
+   ],
+   "muss": [],
+   "verboten": [],
+   "ehrlich": true,
+   "profil": "",
+   "quelle": "unterlagen"
+  }
+ ]
+}

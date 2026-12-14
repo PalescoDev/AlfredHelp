@@ -88,34 +88,11 @@ public struct QuestionClassifier: Sendable {
         /// Äußerung in Aussageform: nur das Modell kann sagen, ob der
         /// Kontext eine Rückfrage belegt. Standard dort ist „keine_frage".
         case confirmation
-        /// Sofort-Pfad: die Antwort läuft schon, es geht allein um das Veto.
-        /// Ohne `eigenstaendig`; gemessen 389 Prompt-Token, 576 ms bis zum
-        /// ersten Token, 798 ms für den ganzen Aufruf.
-        case veto
 
         var systemPrompt: String {
             switch self {
             case .full: return Prompts.classifySystem
             case .confirmation: return Prompts.confirmationClassifySystem
-            case .veto: return Prompts.vetoClassifySystem
-            }
-        }
-
-        var schema: ResponseFormat {
-            switch self {
-            case .full, .confirmation: return Prompts.classifySchema
-            case .veto: return Prompts.vetoClassifySchema
-            }
-        }
-
-        /// Ohne das Feld `eigenstaendig` ist nach dem Statuswert nichts mehr
-        /// zu holen. 24 Token reichen für `{"status":"unvollstaendig"}` mit
-        /// reichlich Luft und decken den Fall ab, dass ein Server das Schema
-        /// ignoriert und Fließtext schreibt.
-        var predictTokens: Int {
-            switch self {
-            case .full, .confirmation: return 220
-            case .veto: return 24
             }
         }
     }
@@ -154,10 +131,10 @@ public struct QuestionClassifier: Sendable {
                 // Frage neu. Siehe `AppSettings.contextTokens(forModel:)`.
                 options: GenerationOptions(
                     temperature: 0,
-                    numPredict: stage.predictTokens,
+                    numPredict: 220,
                     numCtx: numCtx
                 ),
-                format: stage.schema,
+                format: Prompts.classifySchema,
                 think: modelSupportsThinking(model) ? false : nil,
                 keepAlive: keepAlive
             ) {

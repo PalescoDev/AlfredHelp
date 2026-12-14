@@ -65,6 +65,8 @@ public actor AssistantPipeline {
         self.memory = ConversationMemory(client: client)
     }
 
+    private let knowledge = KnowledgeBase()
+
     public func setEmitter(_ emit: @escaping @Sendable (PipelineEvent, UInt64) -> Void) {
         self.emit = emit
     }
@@ -117,6 +119,7 @@ public actor AssistantPipeline {
     /// keeps its place in memory. The small model follows and is cheap enough
     /// to reload if the system ever evicts it.
     public func warmUp() async {
+        if let folder = settings.knowledgeFolderURL { await knowledge.preload(folder: folder) }
         var models: [String] = []
         for candidate in [settings.qualityModel, settings.fastModel]
         where !candidate.isEmpty && !models.contains(candidate) {
@@ -498,15 +501,15 @@ public actor AssistantPipeline {
                 certaintyShortcut: settings.questionCertaintyShortcut,
                 asrConfidence: utterance.confidence
             ) {
-                // Unambiguous: answer immediately, classifier runs as veto only.
+                // Eindeutig: sofort beantworten, ohne Gegenprüfung. Bis 1.1.0
+                // lief hier danach ein zweistufiges Veto durch das Modell.
+                // Gemessen an 136 Äußerungen dieser Stufe, darunter 8
+                // rhetorische: es verwarf KEINE einzige, weder zu Recht noch
+                // zu Unrecht, belegte aber den einen Ollama-Platz jedes Mal
+                // rund 560 ms (`Benchmarks/veto_sofortstufe_report.txt`).
                 commitAutomaticAnswer(
                     question: question,
                     utterance: utterance,
-                    classificationTicket: classificationTicket
-                )
-                verifyInBackground(
-                    utterance,
-                    assessedText: assessed,
                     classificationTicket: classificationTicket
                 )
             } else {
@@ -644,81 +647,6 @@ public actor AssistantPipeline {
         )
     }
 
-    /// Runs the classifier and cancels the speculative answer if the utterance
-    /// turns out not to be a question after all.
-    private func verifyInBackground(
-        _ utterance: Utterance,
-        assessedText: String,
-        classificationTicket: UInt64
-    ) {
-        let classificationGeneration = generation
-        let task = Task { [weak self] in
-            guard let self else { return }
-            // Nachrang gegenüber der Antwort, die gerade erst gestartet ist.
-            // Dass die Gegenprüfung in der Messung erst nach der Antwort dran
-            // war (erstes Token nach 3935/3734/3896 ms gegen 3,0–3,3 s
-            // Antwortdauer), war Glück der Task-Reihenfolge und keine
-            // Zusage. Jetzt ist es eine.
-            await self.yieldToAnswer()
-            guard !Task.isCancelled else { return }
-            let verdict = await self.verifiedVeto(
-                assessedText,
-                utteranceID: utterance.id
-            )
-            defer { Task { await self.forgetClassification(utterance.id) } }
-            guard !Task.isCancelled else { return }
-            await self.applyVerificationVerdict(
-                verdict,
-                to: utterance,
-                generation: classificationGeneration,
-                classificationTicket: classificationTicket
-            )
-        }
-        classifyTasks[utterance.id] = task
-    }
-
-    /// Das Veto des Sofort-Pfads: zuerst schlank, und ein Veto nur mit
-    /// Gegenzeichnung durch den vollen Prompt.
-    ///
-    /// Warum zweistufig und nicht einfach schlank: gemessen über die 94
-    /// Beispiele der Sofort-Stufe beider Datensätze (ein Lauf je Prompt,
-    /// `Benchmarks/veto_sofortstufe_report.txt`) verwirft der schlanke Prompt
-    /// VIER echte Fragen, der volle keine – „Wieso nicht?", „How come?",
-    /// „Wozu das Ganze?" und eine ausgeschriebene Warum-Frage. Das ist der
-    /// teuerste Fehler, den dieser Pfad machen kann: die Antwortkarte stand
-    /// beim Nutzer schon mehrere Sekunden und wird ihm wieder weggenommen.
-    /// Ein erster Versuch mit noch knapperem Prompt lag bei acht von 94; die
-    /// ausdrückliche Regel für alleinstehende Fragewörter hat es halbiert,
-    /// aber nicht beseitigt.
-    ///
-    /// Die Zahlen des Wegs, der jetzt läuft:
-    ///
-    ///     schlank                 504 Prompt-Token,  922 ms Aufrufdauer
-    ///     voll                    782 Prompt-Token, 2200 ms
-    ///     schlank + Gegenprobe                      ~3100 ms, in 4 % der Fälle
-    ///
-    /// Erwartungswert also rund 1,0 s statt 2,2 s auf dem einen Platz, bei
-    /// einer Veto-Güte, die der des vollen Prompts gleicht – ein Veto kommt
-    /// nur noch zustande, wenn der volle Prompt es mitträgt.
-    ///
-    /// Die Umformulierung des vollen Prompts bleibt auf diesem Weg auch dann
-    /// unbenutzt: sie trifft erst nach `clearAnswer` ein, und
-    /// `refineQuestionText` steigt an `currentAnswerID == utteranceID` aus.
-    private func verifiedVeto(
-        _ assessedText: String,
-        utteranceID: UUID
-    ) async -> QuestionClassifier.Verdict? {
-        let lean = await runClassifier(assessedText, currentUtteranceID: utteranceID, stage: .veto)
-        switch lean {
-        case .question, .failed, .none:
-            return lean
-        case .notQuestion, .incomplete:
-            guard !Task.isCancelled else { return nil }
-            Log.pipeline.info("Lean veto wants to discard – asking the full classifier")
-            return await runClassifier(assessedText, currentUtteranceID: utteranceID, stage: .full)
-        }
-    }
-
     private func forgetClassification(_ id: UUID) {
         classifyTasks.removeValue(forKey: id)
     }
@@ -799,27 +727,6 @@ public actor AssistantPipeline {
     /// Prüfung und Zustandsänderung geschehen in demselben Actor-Zug.
     /// Andernfalls kann `reset()` genau zwischen Generationstest und Mutation
     /// laufen und ein altes Klassifikatorresultat in das neue Gespräch tragen.
-    private func applyVerificationVerdict(
-        _ verdict: QuestionClassifier.Verdict?,
-        to utterance: Utterance,
-        generation expectedGeneration: UInt64,
-        classificationTicket: UInt64
-    ) {
-        guard expectedGeneration == generation,
-              classificationTicket >= latestCommittedQuestionTicket,
-              let verdict else { return }
-        switch verdict {
-        case .notQuestion, .incomplete:
-            cancelAnswerIfStillRunning(for: utterance.id)
-        case .question(let standalone):
-            if !standalone.isEmpty {
-                refineQuestionText(for: utterance.id, to: standalone)
-            }
-        case .failed:
-            break
-        }
-    }
-
     private func applyClassificationVerdict(
         _ verdict: QuestionClassifier.Verdict?,
         to utterance: Utterance,
@@ -1150,9 +1057,55 @@ public actor AssistantPipeline {
             excludingUtteranceIDs: contextUtteranceIDs
         )
 
-        let groundingEvidence = [snapshot.promptText, recent, question, settings.userProfile]
+        var notes = ""
+        if let folder = settings.knowledgeFolderURL {
+            notes = await knowledge.relevantPassages(
+                folder: folder,
+                question: question,
+                context: await memory.recentTranscript(
+                    turns: 4, tokenBudget: 200, excludingUtteranceIDs: contextUtteranceIDs
+                )
+            )
+        }
+        guard !Task.isCancelled else { return }
+
+        let groundingEvidence = [snapshot.promptText, recent, question, settings.userProfile, notes]
             .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             .joined(separator: "\n")
+
+        if settings.verifyEvidence, EvidenceCheck.isNeeded(for: question),
+           let admission = EvidenceCheck.admission(
+               question: question,
+               language: settings.answerLanguage,
+               conversationLanguage: settings.conversationLanguageName
+           ),
+           await EvidenceCheck.isMissing(
+               client: client, model: model, question: question,
+               memory: snapshot.promptText, recent: recent, notes: notes,
+               profile: settings.userProfile,
+               numCtx: settings.contextTokens, keepAlive: settings.keepAlive
+           ) {
+            guard !Task.isCancelled else { return }
+            // Die Umformulierung kann die Frage erst beantwortbar machen.
+            if currentAnswerID == card.id {
+                currentAnswerProducedToken = true
+                if applyPendingRefinementIfNeeded(for: card.id) { return }
+            }
+            var finished = card
+            finished.question = question
+            finished.text = admission.spoken
+            finished.details = admission.details
+            finished.confidence = admission.confidence
+            finished.missingContext = admission.missingContext
+            finished.isComplete = true
+            finished.totalMilliseconds = Clock.millis(since: capturedAt)
+            finished.timeToFirstWordMilliseconds = finished.totalMilliseconds
+            markAnswered(card.question)
+            publish(.answerFinished(finished))
+            clearAnswer(card.id)
+            return
+        }
+        guard !Task.isCancelled else { return }
 
         let messages: [ChatMessage] = [
             .system(Prompts.answerSystem(
@@ -1163,6 +1116,7 @@ public actor AssistantPipeline {
             .user(Prompts.answerUser(
                 memory: snapshot.promptText,
                 recent: recent,
+                notes: notes,
                 question: question
             ))
         ]
@@ -1215,7 +1169,12 @@ public actor AssistantPipeline {
                     // 2563–3751 ms. Bei Status- und Terminfragen enthält die
                     // Antwort fast immer eine Zahl („etwa 8 Stunden"), das war
                     // also der Normalfall, nicht der Rand.
+                    // Für Personennamen gilt dasselbe: ein erfundener „Herr
+                    // Schmidt“ darf nicht erst aufblitzen und dann verschwinden.
                     let spokenIsClean = !parts.spoken.contains(where: \.isNumber)
+                        && TextUtilities.unsupportedNames(
+                            in: parts.spoken, evidence: groundingEvidence
+                        ).isEmpty
                     let detailsAreClean = !parts.details.contains(where: \.isNumber)
                     // Die Kennzahl hängt am ersten erzeugten Wort, nicht daran,
                     // ob es gezeigt werden durfte. Stand sie vorher innerhalb

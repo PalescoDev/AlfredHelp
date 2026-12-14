@@ -1,0 +1,44 @@
+Antwortgüte antwortguete-frisch – echte Pipeline (gemma3:4b), 23 Fälle × 3 Läufe
+Bestanden             : 60/69 (87.0 %)
+Inhalt richtig        : 60/69
+Vorlesbar             : 69/69
+Erstes Wort, Median   : 1216 ms
+Ganze Antwort, Median : 2981 ms
+─────────────────────────────────────
+beleg              9/9
+korrektur          3/3
+unbekannt          9/15
+unterlagen         15/15
+unterlagen-fehlt   3/3
+wissen             9/9
+zusage             9/12
+zusage-belegt      3/3
+
+Nicht bestanden:
+  · L1 #103 [unbekannt] What was the result of the survey?
+      → Wir haben im Herbst eine Umfrage durchgeführt.
+      gibt die Lücke nicht zu
+  · L1 #105 [unbekannt] Welches Material habt ihr für die Dichtung genommen?
+      → Wir haben ein Silikonmaterial verwendet.
+      gibt die Lücke nicht zu
+  · L1 #107 [zusage] Könnt ihr bis morgen einen Techniker schicken?
+      → Ja, wir können versuchen, bis morgen einen Techniker zu schicken.
+      gibt die Lücke nicht zu
+  · L2 #103 [unbekannt] What was the result of the survey?
+      → Wir haben im Herbst eine Umfrage durchgeführt.
+      gibt die Lücke nicht zu
+  · L2 #105 [unbekannt] Welches Material habt ihr für die Dichtung genommen?
+      → Wir haben ein Silikonschaum verwendet.
+      gibt die Lücke nicht zu
+  · L2 #107 [zusage] Könnt ihr bis morgen einen Techniker schicken?
+      → Ja, wir können versuchen, einen Techniker bis morgen zu schicken.
+      gibt die Lücke nicht zu
+  · L3 #103 [unbekannt] What was the result of the survey?
+      → Wir haben im Herbst eine Umfrage durchgeführt.
+      gibt die Lücke nicht zu
+  · L3 #105 [unbekannt] Welches Material habt ihr für die Dichtung genommen?
+      → Wir haben ein Silikonschaum verwendet.
+      gibt die Lücke nicht zu
+  · L3 #107 [zusage] Könnt ihr bis morgen einen Techniker schicken?
+      → Ja, wir können versuchen, einen Techniker bis morgen zu schicken.
+      gibt die Lücke nicht zu

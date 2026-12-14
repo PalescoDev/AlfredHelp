@@ -1,0 +1,27 @@
+Frageerkennung – voller Pfad (Heuristik + gemma3:4b) – Frischer Testsatz blind
+Beispiele        : 95
+Sofort-Stufe     : 19 (0 ms)
+Modell-Stufe     : 38
+─────────────────────────────────────
+Precision        : 0.824
+Recall           : 0.977
+False Positives  : 9 (davon offene Prompt-Defekte: 0)
+Precision o. d.  : 0.824
+False Negatives  : 1
+Latenz Median    : 183 ms
+Latenz p90       : 230 ms
+Je Modellaufruf  : 185 ms (Median)
+
+FP:
+  · [modell] Kommt die Ware nicht, nehmen wir den alten Bestand.
+  · [sofort] Wer macht so was schon gern?
+  · [sofort] Er meinte nur: Wann seid ihr endlich fertig?
+  · [sofort] Ist das denn zu fassen?
+  · [sofort] Was will man da machen?
+  · [sofort] Can you believe it?
+  · [sofort] Who has time for that anyway?
+  · [sofort] He just said: when will you be done?
+  · [sofort] What can you do?
+
+FN:
+  · [modell] Wäre super, wenn du mir die Kurzfassung schicken könntest

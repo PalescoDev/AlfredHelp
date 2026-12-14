@@ -143,68 +143,15 @@ struct ClassifierPromptInvariantTests {
         #expect(Prompts.classifySystem.contains("eigenstaendig"))
     }
 
-    /// Der Veto-Prompt des Sofort-Pfads. Er darf nicht zum zweiten
-    /// Volltextklassifikator wachsen – sein ganzer Zweck ist die Hälfte der
-    /// Prompt-Token (gemessen 389 gegen 782) – und er darf nicht die
-    /// Vorzeichen des Bestätigungsprompts übernehmen: dessen Standard
-    /// „keine_frage" würde im Sofort-Pfad eine Antwort wegvetieren, die der
-    /// Nutzer schon liest.
-    @Test("Der Veto-Prompt fragt nur nach dem Veto und bleibt kurz")
-    func vetoPromptIsLeanAndDefaultsToQuestion() throws {
-        let veto = Prompts.vetoClassifySystem
-
-        // Standard „frage": ausdrücklich und an zwei Stellen, weil genau das
-        // der Unterschied zum Bestätigungsprompt ist.
-        #expect(veto.contains("Standard ist \"frage\""))
-        #expect(veto.lowercased().contains("im zweifel \"frage\""))
-
-        // Kein `eigenstaendig` – weder im Text noch im Schema. Im Sofort-Pfad
-        // kommt das Urteil erst nach `clearAnswer`, die Umformulierung ist
-        // dort nicht mehr anwendbar.
-        #expect(!veto.contains("eigenstaendig"))
-        guard case .schema(let schema) = Prompts.vetoClassifySchema else {
-            Issue.record("vetoClassifySchema ist kein JSON-Schema")
-            return
-        }
-        #expect(!schema.contains("eigenstaendig"))
-        let properties = try #require(schema.range(of: "\"properties\":{"))
-        #expect(schema[properties.upperBound...].hasPrefix("\"status\""))
-        for value in ["frage", "keine_frage", "unvollstaendig"] {
-            #expect(schema.contains("\"\(value)\""), "Statuswert \(value) fehlt im Veto-Schema")
-            #expect(veto.contains(value), "Statuswert \(value) fehlt im Veto-Prompt")
-        }
-
-        // Die Gründe, aus denen ein Veto überhaupt richtig ist, müssen
-        // dastehen – ohne sie vetoiert das Modell nach Gefühl.
-        #expect(veto.contains("Weil"), "Der selbst beantwortete Fall fehlt")
-        #expect(veto.lowercased().contains("berichtete frage")
-                || veto.contains("Er hat gefragt"), "Die berichtete Frage fehlt")
-        #expect(veto.contains("Relativpronomen"))
-        #expect(veto.contains("Ankündigung"))
-
-        // Kürzer als der volle Prompt, und zwar deutlich: knapp über die
-        // Hälfte wäre kein Gewinn, der die zweite Prompt-Fassung trägt.
-        #expect(veto.count < Prompts.classifySystem.count * 2 / 3,
-                "Der Veto-Prompt ist auf Länge gebaut – sonst spart er nichts")
-    }
-
-    /// Die drei Wege dürfen sich nicht vermischen. Besonders: die beiden
-    /// bestehenden behalten genau den Prompt und das Schema, mit denen ihre
-    /// Zahlen gemessen wurden.
+    /// Die beiden Wege dürfen sich nicht vermischen. Jeder behält den
+    /// Prompt, mit dem seine Zahlen gemessen wurden.
     @Test("Jede Stufe nimmt ihren eigenen Prompt und ihr eigenes Schema")
     func stagesKeepTheirOwnPrompt() {
         #expect(QuestionClassifier.Stage.full.systemPrompt == Prompts.classifySystem)
         #expect(QuestionClassifier.Stage.confirmation.systemPrompt == Prompts.confirmationClassifySystem)
-        #expect(QuestionClassifier.Stage.veto.systemPrompt == Prompts.vetoClassifySystem)
-        #expect(QuestionClassifier.Stage.full.schema == Prompts.classifySchema)
-        #expect(QuestionClassifier.Stage.confirmation.schema == Prompts.classifySchema)
-        #expect(QuestionClassifier.Stage.veto.schema == Prompts.vetoClassifySchema)
-        // Ohne `eigenstaendig` ist nach dem Statuswert nichts mehr zu holen.
-        #expect(QuestionClassifier.Stage.veto.predictTokens < QuestionClassifier.Stage.full.predictTokens)
 
         // Eine Antwort ohne `eigenstaendig` muss als Frage ohne Umformulierung
-        // ankommen – `applyVerificationVerdict` lässt `refineQuestionText`
-        // dann aus, und genau so ist es gemeint.
+        // ankommen.
         #expect(QuestionClassifier.parse("{\"status\":\"frage\"}") == .question(standalone: ""))
         #expect(QuestionClassifier.parse("{\"status\":\"keine_frage\"}") == .notQuestion)
         #expect(QuestionClassifier.parse("{\"status\":\"unvollstaendig\"}") == .incomplete)
@@ -386,134 +333,6 @@ struct ClassifierStageBenchmarkTests {
 
         var precision: Double { Double(truePositives) / Double(max(1, truePositives + falsePositives)) }
         var recall: Double { Double(truePositives) / Double(max(1, truePositives + falseNegatives)) }
-    }
-
-    /// Güte des Vetos im Sofort-Pfad: schlanker Prompt gegen vollen.
-    ///
-    /// Gemessen wird die SOFORT-Stufe, also die Beispiele, die die Heuristik
-    /// mit `questionCertaintyShortcut` (ausgeliefert 0,78) ohne Rückfrage
-    /// beantwortet. Nur dort läuft `verifyInBackground`, und nur dort wird
-    /// der Veto-Prompt überhaupt verschickt.
-    ///
-    /// Die beiden Fehler sind nicht gleich teuer. Ein Veto auf eine echte
-    /// Frage verwirft eine Antwort, die der Nutzer schon liest – das ist der
-    /// Schaden, den dieser Test zählt. Umgekehrt ist die Menge der Nicht-
-    /// Fragen in dieser Stufe winzig (auf beiden Datensätzen zusammen eine
-    /// einzige, siehe `AppSettings.questionCertaintyShortcut`), über den
-    /// Nutzen des Vetos sagt eine Messung hier also nichts Belastbares.
-    @Test("Sofort-Stufe: vetoiert der schlanke Prompt so gut wie der volle?")
-    func vetoStageBenchmark() async throws {
-        guard ProcessInfo.processInfo.environment["ALFREDHELP_LLM_BENCH"] == "1" else {
-            return   // nur auf Anforderung – die CI hat kein Ollama
-        }
-        let environment = ProcessInfo.processInfo.environment
-        let model = environment["ALFREDHELP_FAST_MODEL"] ?? "gemma3:4b"
-        let shortcut = AppSettings().questionCertaintyShortcut
-
-        let client = OllamaClient()
-        guard await client.isReachable() else {
-            Issue.record("Ollama nicht erreichbar")
-            return
-        }
-
-        let examples = try QuestionDataset.load() + QuestionDataset.loadHoldout()
-        let immediate = examples.filter { example in
-            if case .question(let confidence) = TextUtilities.assessQuestion(example.text) {
-                return confidence >= shortcut
-            }
-            return false
-        }
-        #expect(immediate.count > 20, "Die Sofort-Stufe darf nicht leerlaufen")
-
-        struct Outcome {
-            var vetoedQuestions: [String] = []     // Schaden: echte Frage verworfen
-            var vetoedNonQuestions: [String] = []  // Nutzen: Fehlalarm abgefangen
-            var keptNonQuestions = 0
-            var keptQuestions = 0
-            var durations: [Double] = []
-        }
-
-        var outcomes: [String: Outcome] = [:]
-        for stage in [QuestionClassifier.Stage.full, .veto] {
-            var outcome = Outcome()
-            for example in immediate {
-                let start = Clock.now()
-                let verdict = await QuestionClassifier.classify(
-                    client: client,
-                    model: model,
-                    context: Self.benchmarkContext(for: example, turns: 8),
-                    utterance: example.text,
-                    stage: stage
-                )
-                outcome.durations.append((Clock.now() - start) * 1000)
-                // Das Veto greift bei allem außer einem klaren „frage“.
-                var vetoed = true
-                if case .question = verdict { vetoed = false }
-                if case .failed = verdict { vetoed = false }   // kein Urteil = kein Veto
-                let gold = example.label == "frage"
-                switch (gold, vetoed) {
-                case (true, true): outcome.vetoedQuestions.append(example.text)
-                case (true, false): outcome.keptQuestions += 1
-                case (false, true): outcome.vetoedNonQuestions.append(example.text)
-                case (false, false): outcome.keptNonQuestions += 1
-                }
-            }
-            outcomes[stage == .full ? "voll" : "veto"] = outcome
-        }
-
-        var report = """
-        Sofort-Stufe – Güte des Vetos (\(model), 1 Lauf, Schwelle \(shortcut))
-        Beispiele in der Sofort-Stufe : \(immediate.count)
-          davon Gold=frage            : \(immediate.filter { $0.label == "frage" }.count)
-          davon Gold=keine            : \(immediate.filter { $0.label != "frage" }.count)
-        """
-        for key in ["voll", "veto"] {
-            guard let outcome = outcomes[key] else { continue }
-            let sorted = outcome.durations.sorted()
-            let median = sorted.isEmpty ? 0 : sorted[sorted.count / 2]
-            report += """
-            \n─────────────────────────────────────
-            Prompt: \(key)
-              echte Fragen verworfen (Schaden) : \(outcome.vetoedQuestions.count)
-              echte Fragen behalten            : \(outcome.keptQuestions)
-              Nicht-Fragen verworfen (Nutzen)  : \(outcome.vetoedNonQuestions.count)
-              Nicht-Fragen behalten            : \(outcome.keptNonQuestions)
-              Aufrufdauer Median               : \(String(format: "%.0f", median)) ms
-            """
-            if !outcome.vetoedQuestions.isEmpty {
-                report += "\n  Verworfen:\n" + outcome.vetoedQuestions
-                    .map { "    · \($0)" }.joined(separator: "\n")
-            }
-        }
-        print(report)
-
-        let reportURL = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent("Benchmarks/veto_sofortstufe_report.txt")
-        try? report.write(to: reportURL, atomically: true, encoding: .utf8)
-
-        // Diese Messung hat den Ausschlag gegeben, das Veto ZWEISTUFIG zu
-        // bauen: der schlanke Prompt verwarf hier 8 (erste Fassung) bzw. 4
-        // (jetzige Fassung) von 94 echten Fragen, der volle keine. Allein
-        // genommen wäre er also kein Ersatz. `verifiedVeto` lässt ein Veto
-        // deshalb nur mit Gegenzeichnung durch den vollen Prompt gelten –
-        // die Güte des Vetos ist damit die des vollen Prompts, und zwar
-        // konstruktiv und nicht nach Messglück.
-        //
-        // Geprüft wird hier deshalb nicht mehr die Güte, sondern das
-        // KOSTENMODELL: die Gegenprobe muss die Ausnahme bleiben, sonst
-        // zahlt der Sofort-Pfad beide Aufrufe statt einem. Die Grenze ist
-        // mit einem Zehntel der Stufe bewusst weit (gemessen 4 von 94); ein
-        // Lauf je Prompt trägt keine engere Aussage.
-        let damageFull = outcomes["voll"]?.vetoedQuestions.count ?? 0
-        let damageVeto = outcomes["veto"]?.vetoedQuestions.count ?? 0
-        #expect(damageVeto <= max(2, immediate.count / 10),
-                Comment(rawValue: "Der schlanke Prompt will \(damageVeto) von \(immediate.count) "
-                        + "echten Fragen verwerfen (der volle: \(damageFull)) – so oft darf die "
-                        + "Gegenprobe nicht nötig sein, sonst ist der zweistufige Weg teurer "
-                        + "als der volle Prompt allein"))
     }
 
     @Test("Modellstufe: Präzision, Recall, Fehlalarme, Latenz")
@@ -847,7 +666,7 @@ struct FamilyStageBenchmarkTests {
         }
 
         var report = "Vier Familien je Prompt-Stufe (\(model), \(Self.cases.count) Fälle)"
-        for stage in [QuestionClassifier.Stage.full, .confirmation, .veto] {
+        for stage in [QuestionClassifier.Stage.full, .confirmation] {
             var wrong: [String] = []
             for example in Self.cases {
                 let verdict = await QuestionClassifier.classify(
@@ -868,7 +687,6 @@ struct FamilyStageBenchmarkTests {
             switch stage {
             case .full: name = "voll"
             case .confirmation: name = "bestaetigung"
-            case .veto: name = "veto"
             }
             report += """
             \n─────────────────────────────────────
